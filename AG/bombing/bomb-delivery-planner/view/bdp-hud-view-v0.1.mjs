@@ -35,7 +35,13 @@ export const BDP_HUD_VIEW_V0_1 = Object.freeze({
   // keeps each aircraft visible; a number: that multiple of the real F-16) for the cockpit's aircraft (3D 0.1.22).
   // 0.1.16: 3D 0.1.23.
   // 0.1.17 (2026-11-06): the shared scene is 3D 0.1.26 (the approach by leg: IP → Offset, Offset Turn, Approach, Pop-up).
-  version: "0.1.17",
+  // 0.1.18 (owner 2026-11-29, "HUD View에서 마우스로 화면 시점 바꾸는 옵션 / 패닝 속도 조절 / 다시 허드로 움직이는 속도"):
+  // `look` ({ yawDeg, pitchDeg }, the view from the HUD centre in the aircraft's HUD frame: yaw right, pitch up) turns the
+  // camera like a head (hudLookCamera; no roll of its own). With `look` the host moves the gaze itself (free look by drag,
+  // the padlock's pan and return at the host's rates, stepHudLook): `padlockActive` shows the PAD LOCK readout and
+  // `lockOnTarget` holds the view on the gaze target exactly; the result's `gazeLook` is that target's look now. Without
+  // `look` the padlock is `gazeProgressDeg` toward the target as before.
+  version: "0.1.18",
   fovLimitsDeg: Object.freeze([5, 150]),
   canvas: Object.freeze({ width: 720, height: 540 }),
   ladderStepDeg: 5,
@@ -76,6 +82,42 @@ export function hudCameraAxes(axes, direction, progressDeg) {
   const forward = norm(rotate(axes.centre)), up = norm(rotate(axes.centreUp));
   return { forward, up, right: norm(cross(forward, up)) };
 }
+
+// Free look (0.1.18). The HUD frame: forward the HUD centre, right the HUD's right, up the HUD's up.
+const clampPitch = (deg) => Math.min(90, Math.max(-90, Number(deg) || 0));
+const wrapYaw = (deg) => { const w = ((Number(deg) || 0) + 180) % 360; return (w < 0 ? w + 360 : w) - 180; };
+const hudRight = (axes) => norm(cross(axes.centre, axes.centreUp));
+// The camera looking `yawDeg` right and `pitchDeg` up of the HUD centre (yaw about the HUD's up, then pitch).
+export function hudLookCamera(axes, { yawDeg = 0, pitchDeg = 0 } = {}) {
+  const y = wrapYaw(yawDeg) * DEG, p = clampPitch(pitchDeg) * DEG;
+  const r0 = hudRight(axes);
+  const flat = add(mul(axes.centre, Math.cos(y)), mul(r0, Math.sin(y)));
+  const right = norm(add(mul(r0, Math.cos(y)), mul(axes.centre, -Math.sin(y))));
+  const forward = norm(add(mul(flat, Math.cos(p)), mul(axes.centreUp, Math.sin(p))));
+  return { forward, up: norm(cross(right, forward)), right };
+}
+// The look ({ yawDeg, pitchDeg }) of a world direction in the HUD frame.
+export function hudLookOf(axes, direction) {
+  const d = norm(direction);
+  const c = dot(d, axes.centre), r = dot(d, hudRight(axes)), u = dot(d, axes.centreUp);
+  return { yawDeg: Math.atan2(r, c) / DEG, pitchDeg: Math.asin(Math.max(-1, Math.min(1, u))) / DEG };
+}
+// The angle (°) between two looks.
+export function hudLookAngleDeg(a, b) {
+  const v = (l) => { const y = wrapYaw(l.yawDeg) * DEG, p = clampPitch(l.pitchDeg) * DEG; return [Math.cos(p) * Math.cos(y), Math.cos(p) * Math.sin(y), Math.sin(p)]; };
+  return angleBetween(v(a), v(b));
+}
+// One step of the gaze from `look` toward `target`, turning at most `maxDeg` (rate × frame time); reached: on the target.
+export function stepHudLook(look, target, maxDeg) {
+  const from = { yawDeg: wrapYaw(look?.yawDeg), pitchDeg: clampPitch(look?.pitchDeg) };
+  const to = { yawDeg: wrapYaw(target?.yawDeg), pitchDeg: clampPitch(target?.pitchDeg) };
+  const angle = hudLookAngleDeg(from, to);
+  if (!(maxDeg >= 0)) return { look: from, reached: angle < 1e-9 };
+  if (angle <= maxDeg + 1e-9) return { look: to, reached: true };
+  const f = maxDeg / angle;
+  return { look: { yawDeg: wrapYaw(from.yawDeg + wrapYaw(to.yawDeg - from.yawDeg) * f), pitchDeg: from.pitchDeg + (to.pitchDeg - from.pitchDeg) * f }, reached: false };
+}
+export const hudLookIsForward = (look) => !look || (Math.abs(wrapYaw(look.yawDeg)) < 1e-9 && Math.abs(clampPitch(look.pitchDeg)) < 1e-9);
 
 // The part of a convex screen polygon whose rays look below the horizon (rayZ < 0); rayZ is linear on screen.
 function clipBelowHorizon(polygon, rayZ) {
@@ -130,9 +172,16 @@ export function renderBdpHudView(svg, path, options = {}) {
   const gazeTarget = o.lookAt ?? path.target;
   const toGaze = norm(sub([gazeTarget.x, gazeTarget.y, gazeTarget.z], pos));
   const totalDeg = angleBetween(axes.centre, toGaze);
-  const progress = Math.min(totalDeg, Math.max(0, Number(o.gazeProgressDeg) || 0));
-  // Camera: the HUD centre, turned toward the Target by the padlock progress; roll stays the aircraft's.
-  const camera = hudCameraAxes(axes, toGaze, progress);
+  const gazeLook = hudLookOf(axes, toGaze);
+  const lookMode = !!o.look && Number.isFinite(Number(o.look.yawDeg)) && Number.isFinite(Number(o.look.pitchDeg));
+  const look = lookMode ? (o.lockOnTarget ? gazeLook : { yawDeg: wrapYaw(o.look.yawDeg), pitchDeg: clampPitch(o.look.pitchDeg) }) : null;
+  // Camera: the HUD centre, turned toward the Target by the padlock progress; roll stays the aircraft's. With a look
+  // (0.1.18): the head camera at that look; the PAD LOCK progress is how much of the way to the gaze target is done.
+  const camera = lookMode ? hudLookCamera(axes, look) : hudCameraAxes(axes, toGaze, Math.min(totalDeg, Math.max(0, Number(o.gazeProgressDeg) || 0)));
+  const progress = lookMode
+    ? (o.padlockActive ? (o.lockOnTarget ? totalDeg : Math.max(0, totalDeg - angleBetween(camera.forward, toGaze))) : 0)
+    : Math.min(totalDeg, Math.max(0, Number(o.gazeProgressDeg) || 0));
+  const locked = lookMode ? !!(o.padlockActive && o.lockOnTarget) : progress > 0 && progress >= totalDeg - 1e-6;
   const { forward, up: camUp, right: camRight } = camera;
   const focal = (H / 2) / Math.tan((fovDeg / 2) * DEG);
   const project = (d) => {
@@ -334,6 +383,10 @@ export function renderBdpHudView(svg, path, options = {}) {
     root.append(text(12, 22 + index * 19, left, { "data-hud-readout": index }));
     root.append(text(W - 12, 22 + index * 19, right, { "text-anchor": "end" }));
   });
-  if (progress > 0) root.append(text(W / 2, H - 12, progress >= totalDeg - 1e-6 ? `PAD LOCK · ${o.padlockTarget ?? "TGT"} · LOCKED` : `PAD LOCK · ${o.padlockTarget ?? "TGT"} · ${Math.round(progress)}° / ${Math.round(totalDeg)}°`, { "text-anchor": "middle", fill: theme.padlock, "data-hud-role": "padlock" }));
-  return { title: options.title ?? "HUD View", fovDeg, timeSec: t, totalDeg, progressDeg: progress, locked: progress > 0 && progress >= totalDeg - 1e-6, state, canvas: { width: W, height: H } };
+  if (lookMode && !o.padlockActive && !hudLookIsForward(look)) {
+    const side = (value, plus, minus) => (Math.round(Math.abs(value)) === 0 ? "0°" : `${value > 0 ? plus : minus} ${Math.round(Math.abs(value))}°`);
+    root.append(text(W / 2, H - 12, `LOOK · ${side(look.yawDeg, "R", "L")} · ${side(look.pitchDeg, "U", "D")}`, { "text-anchor": "middle", fill: theme.padlock, "data-hud-role": "look" }));
+  }
+  if (lookMode ? o.padlockActive : progress > 0) root.append(text(W / 2, H - 12, locked ? `PAD LOCK · ${o.padlockTarget ?? "TGT"} · LOCKED` : `PAD LOCK · ${o.padlockTarget ?? "TGT"} · ${Math.round(progress)}° / ${Math.round(totalDeg)}°`, { "text-anchor": "middle", fill: theme.padlock, "data-hud-role": "padlock" }));
+  return { title: options.title ?? "HUD View", fovDeg, timeSec: t, totalDeg, progressDeg: progress, locked, look, gazeLook, state, canvas: { width: W, height: H } };
 }

@@ -66,7 +66,7 @@ import {
 } from "./popup-page-v0.1.mjs?v=0.1.7";
 import { POPUP_BDP_APPROACH_V0_1, popupApproachInBdpFrame } from "./AG/bombing/popup/view/popup-bdp-approach-v0.1.mjs?v=0.1.0";
 // Cache token: panel 0.4.0 adds the Common Text / Size / Reset toolbar to each Full BDP panel.
-import { bdpDiagramsMarkup, bdpFlightViewWindow, cancelBdpDiagramRender, clearBdpDiagrams, renderBdpDiagrams } from "./AG/bombing/bomb-delivery-planner/view/bdp-diagrams-panel-v0.1.mjs?v=0.16.1";
+import { bdpDiagramsMarkup, bdpFlightViewWindow, cancelBdpDiagramRender, clearBdpDiagrams, renderBdpDiagrams } from "./AG/bombing/bomb-delivery-planner/view/bdp-diagrams-panel-v0.1.mjs?v=0.17.0";
 
 import { buildOffsetHudAircraft, offsetHudGridStep } from "./AG/bombing/offset-bombing/view/offset-hud-scene-v0.1.mjs?v=0.1.4";
 
@@ -717,7 +717,7 @@ function timelineOf(result) {
 }
 function syncTimeDial(dial, svg, results, timeSec, phase = svg?.querySelector('[data-top-view-role="time-overlay"]')?.dataset.timePhase) {
   if (!dial) return;
-  timePlayer.syncDial(dial, { minSec: timeDialMinSec(results), maxSec: timeDialMaxSec(results), timeSec, phaseLabel: phase ? TIME_PHASE_LABELS[phase] ?? phase : null });
+  timePlayer.syncDial(dial, { minSec: timeDialMinSec(results), maxSec: Math.max(timeDialMaxSec(results), mergedHudTimelineEndSec()), timeSec, phaseLabel: phase ? TIME_PHASE_LABELS[phase] ?? phase : null });
 }
 function timeDialMarkup(number, label = `Top View #${number}`) {
   return timePlayer.markup({ id: number, groupLabel: `${label} time after IP`, rangeLabel: "Seconds after IP", outputTitle: "Seconds after IP; press to turn off" });
@@ -780,11 +780,12 @@ function flightDialWindow(dial) {
   // The window starts with the earliest Offset of the shown aircraft (2026-11-06): kept against every result and the
   // shown set too.
   const allResults = [1, 2, 3, 4].map((n) => flightResultOf(n) ?? null);
-  const shown = shownKey();
+  // The HUD's Timeline choice (owner 2026-11-29) and the other aircraft's drawn windows it may span.
+  const shown = `${shownKey()}|${kind === "hud" ? `${hudTimelineMembers(number).join("+")}:${[1, 2, 3, 4].map((n) => bdpFlightViewWindow(bdpDiagramsContainer(n)?.container)?.endSec ?? "").join(",")}` : ""}`;
   if (kept && kept.popup === popup && kept.pathEndSec === pathEndSec && kept.shown === shown && kept.allResults.every((r, i) => r === allResults[i]) && (!flightKey || kept.flightKey?.every((r, i) => r === flightKey[i]))) return kept.window;
-  const startSec = flightWindowStartClockSec(number, kind);
-  const restSec = kind === "3d" ? threeDStartClockSec(number) : hudStartClockSec(number);
-  const endSec = kind === "3d" ? threeDEndClockSec(number) : hudEndClockSec(number);
+  const startSec = kind === "3d" ? flightWindowStartClockSec(number, kind) : hudTimelineStartClockSec(number);
+  const restSec = kind === "3d" ? threeDStartClockSec(number) : hudTimelineRestClockSec(number);
+  const endSec = kind === "3d" ? threeDEndClockSec(number) : hudTimelineEndClockSec(number);
   const window = Number.isFinite(endSec) && endSec > startSec ? { startSec, endSec, restSec } : null;
   if (result && window) dialWindows.set(result, { ...dialWindows.get(result), [kind]: { popup, window, flightKey, pathEndSec, shown, allResults } });
   return window;
@@ -1564,7 +1565,7 @@ const offsetBdpTopViewTitle = (number) => `BDP #${number} Top View`;
 // the Offset time dial (one clock, one Play).
 const offsetBdpDiagramsMarkup = (number) => bdpDiagramsMarkup({
   aircraftNumber: number, topTitle: offsetBdpTopViewTitle(number), topAdvanced: true, topOrientation: true, profileAdvanced: true,
-  flightViews: true, threeDTitle: `BDP #${number} 3D Profile`, hudTitle: `BDP #${number} HUD View`, hudTimeMarkup: timeDialMarkup(`hud-${number}`, `BDP #${number} HUD View`),
+  flightViews: true, threeDTitle: `BDP #${number} 3D Profile`, hudTitle: `BDP #${number} HUD View`, hudTimeMarkup: hudTimelineMarkup(number) + timeDialMarkup(`hud-${number}`, `BDP #${number} HUD View`),
   // 2026-10-19 (owner): the 3D Profile gets the same dial copy (its Play runs the same window as the HUD's).
   threeDTimeMarkup: timeDialMarkup(`3d-${number}`, `BDP #${number} 3D Profile`),
 });
@@ -1704,6 +1705,79 @@ function flightKeyPointsOf(number) {
   return points;
 }
 
+// HUD Timeline (owner 2026-11-29, "타임라인은 옵션 추가 #1,#2 타임라인 병합, #3,#4 타임라인 병합, #1~#4 타임라인 병합. 밑에
+// 시점은 변경없음 (단일기체 기준 유지)"): the BDP #n HUD View's play bar runs over this aircraft's own window (default) or
+// the merged windows of #1 + #2, #3 + #4 or the whole Flight — from the earliest start to the latest end of the chosen
+// aircraft. The HUD stays this aircraft's cockpit and the key points under the bar stay its own; after its window ends
+// the cockpit is held at its end (shown in the status), before its start it is unavailable as before. Not saved.
+const HUD_TIMELINES = Object.freeze({ own: null, "12": [1, 2], "34": [3, 4], all: [1, 2, 3, 4] });
+const hudTimelineChoice = new Map();
+function hudTimelineMarkup(number) {
+  return `<div class="diagram-action-row" data-hud-timeline-row hidden style="width:auto;margin-bottom:4px"><label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Timeline <select data-hud-timeline="${number}" aria-label="BDP #${number} HUD View play bar: this aircraft or merged aircraft" title="The play bar's span: this aircraft's, or merged with other aircraft (the HUD stays #${number}'s)" style="min-height:32px;padding:4px 6px;font-size:12px;border-radius:9px;width:auto"></select></label></div>`;
+}
+// The chosen timeline's aircraft that have a time path; this aircraft alone by default or when none of them has one.
+function hudTimelineMembers(number) {
+  const choice = hudTimelineChoice.get(number) ?? "own";
+  const set = HUD_TIMELINES[choice];
+  if (!set) return [number];
+  const available = new Set(topViewAvailableAircraft());
+  const members = set.filter((n) => available.has(n) && Number.isFinite(rollInClockSecOf(n)));
+  return members.length ? members : [number];
+}
+// A merged HUD Timeline may end after the shown aircraft's: the one clock's dial reaches it (whole seconds).
+function mergedHudTimelineEndSec() {
+  let end = 0;
+  for (const number of hudTimelineChoice.keys()) { const e = hudTimelineEndClockSec(number); if (Number.isFinite(e)) end = Math.max(end, Math.ceil(e)); }
+  return end;
+}
+const hudTimelineMerged = (number) => { const m = hudTimelineMembers(number); return m.length !== 1 || m[0] !== number; };
+// The options for the Flight size: this aircraft, #1 + #2, #3 + #4 (four aircraft), #1–#n (three or more).
+function syncHudTimelineSelect(container, number) {
+  const select = container?.querySelector(`[data-hud-timeline="${number}"]`);
+  if (!select) return;
+  const size = topViewAvailableAircraft().length;
+  const options = [["own", `#${number}`], ...(size >= 2 ? [["12", "#1 + #2"]] : []), ...(size >= 4 ? [["34", "#3 + #4"]] : []), ...(size >= 3 ? [["all", `#1–#${size}`]] : [])];
+  const key = options.map(([value]) => value).join(",");
+  if (select.dataset.options !== key) {
+    select.innerHTML = options.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+    select.dataset.options = key;
+  }
+  if (!options.some(([value]) => value === (hudTimelineChoice.get(number) ?? "own"))) hudTimelineChoice.delete(number);
+  const value = hudTimelineChoice.get(number) ?? "own";
+  if (select.value !== value) select.value = value;
+  const row = select.closest("[data-hud-timeline-row]");
+  if (row && row.hidden !== options.length < 2) row.hidden = options.length < 2;
+  if (!select.dataset.ready) {
+    select.dataset.ready = "true";
+    select.addEventListener("change", () => {
+      if (select.value === "own") hudTimelineChoice.delete(number); else hudTimelineChoice.set(number, select.value);
+      // The play bar's span changes, not the clock: the views and dials follow at the same time.
+      refreshBdpDiagrams(number);
+    });
+  }
+}
+// This aircraft's own HUD window end, else (an aircraft whose BDP views are not drawn) its world path's end.
+function hudEndClockSecAny(number) {
+  const own = hudEndClockSec(number);
+  if (Number.isFinite(own)) return own;
+  try { return offsetHudContext(number).aircraft.find((a) => a.number === number)?.endSec ?? null; } catch (_) { return null; }
+}
+function hudTimelineStartClockSec(number) {
+  const starts = hudTimelineMembers(number).map((n) => flightWindowStartClockSec(n, "hud")).filter(Number.isFinite);
+  return starts.length ? Math.min(...starts) : flightWindowStartClockSec(number, "hud");
+}
+function hudTimelineEndClockSec(number) {
+  if (!hudTimelineMerged(number)) return hudEndClockSec(number);
+  const ends = hudTimelineMembers(number).map((n) => (n === number ? hudEndClockSec(n) : hudEndClockSecAny(n))).filter(Number.isFinite);
+  return ends.length ? Math.max(...ends) : hudEndClockSec(number);
+}
+// Play from off and the view at rest: this aircraft's own start, inside the merged span.
+function hudTimelineRestClockSec(number) {
+  const own = hudStartClockSec(number);
+  if (!hudTimelineMerged(number)) return own;
+  return Math.min(Math.max(own, hudTimelineStartClockSec(number)), hudTimelineEndClockSec(number));
+}
+
 // HUD Play stops 1 s after this aircraft's SEM ends (owner 2026-10-19): the BDP views' window end on the Offset clock.
 function hudEndClockSec(number) {
   try {
@@ -1759,11 +1833,12 @@ function refreshBdpDiagrams(number) {
       profileView: { timeAfterReleaseSec: dialTimeAfterRelease(result) },
       // 2026-10-15 (owner R6): 3D Profile and HUD View on the same clock (seconds from the Roll-in Point).
       // 2026-10-18 (owner handoff §3.1): the real approach before the Roll-in Point (the HUD starts at Roll-in −3 s).
-      flightView: { playing: clockPlaying, hudContext: offsetHudContext(number, topViewTimeSec, { profile: true }), rollDirection: result.geometry.direction.rollDirection, timeSec: dialTimeFromRollIn(result),
+      flightView: { playing: clockPlaying, hudContext: { ...offsetHudContext(number, topViewTimeSec, { profile: true }), holdObserverEnd: hudTimelineMerged(number) }, rollDirection: result.geometry.direction.rollDirection, timeSec: dialTimeFromRollIn(result),
         ...(popupBdpApproach(number) ?? { approach: hudApproachOf(result) }), keyPoints: flightKeyPointsOf(number) },
     });
     const hudDial = target.container.querySelector(`[data-time-dial="hud-${number}"]`);
-    installTimeDial(hudDial, setOffsetClock, { startSec: () => hudStartClockSec(number), endSec: () => hudEndClockSec(number), minSec: () => flightWindowStartClockSec(number, "hud") });
+    syncHudTimelineSelect(target.container, number);
+    installTimeDial(hudDial, setOffsetClock, { startSec: () => hudTimelineRestClockSec(number), endSec: () => hudTimelineEndClockSec(number), minSec: () => hudTimelineStartClockSec(number) });
     mirrorTimeDial(hudDial);
     const threeDDial = target.container.querySelector(`[data-time-dial="3d-${number}"]`);
     installTimeDial(threeDDial, setOffsetClock, { startSec: () => threeDStartClockSec(number), endSec: () => threeDEndClockSec(number), minSec: () => flightWindowStartClockSec(number, "3d") });

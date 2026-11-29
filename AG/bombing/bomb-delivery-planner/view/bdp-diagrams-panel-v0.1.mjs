@@ -4,7 +4,7 @@ import { installSvgViewControls, svgViewControlsMarkup } from "../../../../commo
 import { installSvgLegend } from "../../../../common/diagram/svg-legend-v0.1.mjs?v=0.1.1";
 import { BDP_FLIGHT_PATH_V0_1, buildBdpFlightPath } from "./bdp-flight-path-v0.1.mjs?v=0.1.6";
 import { BDP_3D_VIEW_V0_1, bdp3dDefaultOrbit, bdp3dGestureInit, bdp3dGestureStep, renderBdp3dView, zoomAbout } from "./bdp-3d-view-v0.1.mjs?v=0.1.26";
-import { BDP_HUD_VIEW_V0_1, renderBdpHudView } from "./bdp-hud-view-v0.1.mjs?v=0.1.17";
+import { BDP_HUD_VIEW_V0_1, hudLookIsForward, renderBdpHudView, stepHudLook } from "./bdp-hud-view-v0.1.mjs?v=0.1.18";
 import { bdpViewTitle } from "./bdp-view-style-v0.1.mjs";
 
 // Full BDP diagrams panel — BDP-owned presentation reused by every BE that embeds a BDP input tab
@@ -92,7 +92,14 @@ export const BDP_DIAGRAMS_PANEL_V0_1 = Object.freeze({
   // seconds from the Roll-in Point, e.g. the Offset Point, the Pop Point and a "start" that replaces Roll-in −3 s) join
   // the play bar marks and buttons; 3D 0.1.26 draws the approach by leg with Offset / Pop marks.
   // 0.16.1 (owner 2026-11-20): the 3D Bank line starts at 0.25× (new choice; 1× / 0.5× / 0.2× / Off stay).
-  version: "0.16.1",
+  // 0.17.0 also: a host's `hudContext.holdObserverEnd` (Offset's merged HUD Timeline) holds the observer's cockpit at its
+  // window end while the clock runs past it ("#n held at its end"); before its start it stays unavailable.
+  // 0.17.0 (owner 2026-11-29): the HUD's `Mouse look: Off / On` — while On, a drag on the HUD turns the view with the
+  // pointer (drag right / up: look right / up, one screen pixel per pixel), it stays there, and a double-click brings it
+  // back to the HUD; `Pan` and `Return` speeds ½× / 1× / 1.5× of 60°/s (default 1×) for the PAD LOCK turn toward TGT / WM
+  // and for the way back to the HUD on release (was an immediate return), the same Return for the double-click (HUD
+  // 0.1.18). A press on the way back turns from where the view is. View state only; no solve.
+  version: "0.17.0",
   views: Object.freeze([BDP_TOP_VIEW_V0_2.id, BDP_PROFILE_VIEW_V0_2.id, BDP_3D_VIEW_V0_1.id, BDP_HUD_VIEW_V0_1.id]),
 });
 
@@ -142,6 +149,9 @@ export function renderBdpHudPanel(container, context, scope = "offset-hud") {
 }
 
 const HUD_AIRCRAFT_SCALES = Object.freeze([1, 2, 5, 10]);
+// PAD LOCK pan and return speeds (owner 2026-11-29: "현재 스피드, 1/2 스피드, 1.5배 스피드"), times the 60°/s padlock rate.
+const HUD_GAZE_SPEEDS = Object.freeze([0.5, 1, 1.5]);
+const gazeSpeedOptions = () => HUD_GAZE_SPEEDS.map((k) => `<option value="${k}"${k === 1 ? " selected" : ""}>${k === 0.5 ? "½" : k}× · ${Math.round(k * BDP_FLIGHT_PATH_V0_1.padlockRateDegSec)}°/s</option>`).join("");
 const CONTROL_STYLE = "min-height:32px;padding:4px 6px;font-size:12px;border-radius:9px";
 
 // 3D Profile and HUD View panels (0.8.0). The HUD inputs are only the HUD's own (BDP values are not repeated).
@@ -182,6 +192,9 @@ function flightViewsMarkup({ aircraftNumber, threeDTitle, hudTitle, hudTimeMarku
     + `<span class="diagram-control-label">FOV</span><select data-bdp-hud="fov" style="${CONTROL_STYLE};width:auto" aria-label="Screen vertical field of view">${fov}</select>`
     + `<button class="capture-button view-toggle" type="button" data-bdp-hud="aoa" aria-pressed="${d.aoa}">AOA: ${d.aoa ? "On" : "Off"}</button>`
     + `<button class="capture-button view-toggle" type="button" data-bdp-hud="fpm-path" aria-pressed="${d.fpmPath}">FPM path: ${d.fpmPath ? "On" : "Off"}</button>`
+    + `<button class="capture-button view-toggle" type="button" data-bdp-hud="mouse-look" aria-pressed="false" title="While On, drag on the HUD to look around; double-click to come back to the HUD">Mouse look: Off</button>`
+    + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Pan <select data-bdp-hud="pan-speed" style="${CONTROL_STYLE};width:auto" aria-label="PAD LOCK pan speed toward TGT / WM" title="PAD LOCK: how fast the view turns toward TGT / WM while held">${gazeSpeedOptions()}</select></label>`
+    + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Return <select data-bdp-hud="return-speed" style="${CONTROL_STYLE};width:auto" aria-label="Return speed to the HUD" title="How fast the view comes back to the HUD when PAD LOCK is released (or on a double-click after Mouse look)">${gazeSpeedOptions()}</select></label>`
     + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Aircraft <select data-bdp-hud="aircraft-scale" style="${CONTROL_STYLE};width:auto" aria-label="HUD aircraft size (times actual)" title="Size of the other aircraft seen from the cockpit. Auto enlarges a far aircraft so it stays visible; N× is N times the real F-16."><option value="auto" selected>Auto</option>${HUD_AIRCRAFT_SCALES.map((value) => `<option value="${value}">${value}×</option>`).join("")}</select></label>`
     + `</div></div>`
     + `<div class="bdp-diagram-canvas bdp-flight-canvas"><svg class="bdp-hud-svg" viewBox="0 0 ${wh} ${hh}" role="img" aria-label="${th}"></svg></div>`
@@ -436,7 +449,9 @@ const flightStates = new WeakMap();
 function flightState(container) {
   let state = flightStates.get(container);
   if (!state) {
-    state = { hudContext: null, fleetChoice: "all", observer: "you", pair: null, lockTarget: null, lockOwner: null, path: null, timeSec: null, orbit: null, zoom3d: 1, aircraftScale: null, bankLineScale: BANK_LINE_DEFAULT, pan3d: { x: 0, y: 0 }, panHint: false, resetGesture: null, hudZoom: 1, progressDeg: 0, holding: false, frame: 0, lastFrame: null };
+    state = { hudContext: null, fleetChoice: "all", observer: "you", pair: null, lockTarget: null, lockOwner: null, path: null, timeSec: null, orbit: null, zoom3d: 1, aircraftScale: null, bankLineScale: BANK_LINE_DEFAULT, pan3d: { x: 0, y: 0 }, panHint: false, resetGesture: null, hudZoom: 1, progressDeg: 0, holding: false, frame: 0, lastFrame: null,
+      // The HUD gaze (0.17.0): the look from the HUD centre; locked on the PAD LOCK target; returning to the HUD.
+      look: { yawDeg: 0, pitchDeg: 0 }, locked: false, returning: false, gazeLook: null, mouseLook: false, lookDrag: null };
     flightStates.set(container, state);
   }
   return state;
@@ -466,12 +481,22 @@ function hudOptions(container) {
   };
 }
 
+// The gaze straight back on the HUD at once, nothing held (recalculation, observer change, Reset View, hidden panel).
+function resetGaze(state) {
+  if (state.frame) cancelAnimationFrame(state.frame);
+  Object.assign(state, { frame: 0, lastFrame: null, holding: false, progressDeg: 0, lockOwner: null, look: { yawDeg: 0, pitchDeg: 0 }, locked: false, returning: false, lookDrag: null });
+}
+const gazeRate = (container, name) => {
+  const k = Number(container.querySelector(`[data-bdp-hud="${name}"]`)?.value);
+  return BDP_FLIGHT_PATH_V0_1.padlockRateDegSec * (HUD_GAZE_SPEEDS.includes(k) ? k : 1);
+};
+
 function showFlightViewError(container, kind, error) {
   const panel = container.querySelector(`[data-bdp-diagram="${kind}"]`);
   if (!panel) return;
   if (kind === 'hud') {
     const state = flightStates.get(container);
-    if (state) { if (state.frame) cancelAnimationFrame(state.frame); Object.assign(state, { frame: 0, holding: false, progressDeg: 0, lockOwner: null, lastFrame: null }); }
+    if (state) resetGaze(state);
     panel.querySelectorAll('[data-hud-lock]').forEach(b => b.setAttribute('aria-pressed', 'false'));
   }
   let note = panel.querySelector('[data-view-error]');
@@ -529,14 +554,18 @@ function hudFrame(container) {
   const others = entries.filter(a => a.number !== context.you);
   if (!others.some(a => a.number === state.pair)) {
     const pair = others.find(a => a.number === (context.you % 2 ? context.you + 1 : context.you - 1))?.number ?? others[0]?.number ?? null;
-    if (pair !== state.pair) { state.pair = pair; state.holding = false; state.progressDeg = 0; state.lockOwner = null; }
+    if (pair !== state.pair) { state.pair = pair; resetGaze(state); }
   }
   if (!others.length) state.observer = "you";
   const wm = others.find(a => a.number === state.pair);
   const observer = state.observer === "wingman" ? wm : you;
   const other = state.observer === "wingman" ? you : wm;
   const time = Number.isFinite(context.clockSec) ? context.clockSec : context.defaultTimeSec ?? 0;
-  const pose = observer?.at(time), otherPose = other?.at(time);
+  // A host's merged timeline (`holdObserverEnd`, 0.17.0) runs past the observer's window: its cockpit is held at its end.
+  let pose = observer?.at(time);
+  const held = !pose && !!context.holdObserverEnd && Number.isFinite(time) && Number.isFinite(observer?.endSec) && time > observer.endSec + 1e-6;
+  if (held) pose = observer.at(observer.endSec);
+  const otherPose = other?.at(time);
   const tab = name => container.querySelector(`[data-hud-observer="${name}"]`);
   setText(tab("you"), `You #${context.you}`);
   setText(tab("wingman"), wm ? `Wingman #${wm.number}` : "Wingman"); setDisabled(tab("wingman"), !wm);
@@ -548,7 +577,7 @@ function hudFrame(container) {
     setHidden(container.querySelector('[data-hud-pair-label]'), others.length < 2);
   }
   const note = container.querySelector('[data-hud-availability]');
-  setText(note, [observer?.warning, other?.warning, !pose ? observer?.unavailableReason ?? 'No current flight path' : !wm ? 'No available wingman' : !otherPose ? `Wingman: ${other?.unavailableReason ?? 'Outside flight window'}` : ''].filter(Boolean).join(' · '));
+  setText(note, [observer?.warning, other?.warning, held && pose ? `#${observer.number} held at its end` : '', !pose ? observer?.unavailableReason ?? 'No current flight path' : !wm ? 'No available wingman' : !otherPose ? `Wingman: ${other?.unavailableReason ?? 'Outside flight window'}` : ''].filter(Boolean).join(' · '));
   // The HUD's Flight (owner 2026-11-03): every other aircraft with a place at this time, and its path for its bomb.
   const fleet = entries.filter(a => a !== observer).map(a => ({ number: a.number, state: a.at(time) ?? null, path: a.path ?? null })).filter(a => a.state || a.path);
   return { path: observer?.path, state: pose, unavailable: !pose, number: observer?.number, timeSec: time,
@@ -571,17 +600,22 @@ function drawHudFrame(container, scope) {
   setDisabled(wmButton, !frame.path || frame.unavailable || separation < 1e-6);
   const tgtButton = container.querySelector('[data-hud-lock="TGT"]');
   setDisabled(tgtButton, !frame.path || frame.unavailable);
-  if (frame.unavailable || !frame.path || (state.lockTarget === 'WM' && wmButton?.disabled)) { state.holding = false; state.progressDeg = 0; state.lockOwner = null; }
+  if (frame.unavailable || !frame.path || ((state.holding || state.returning) && state.lockTarget === 'WM' && wmButton?.disabled)) resetGaze(state);
   container.querySelectorAll('[data-hud-lock]').forEach(b => setAttr(b, 'aria-pressed', String(state.holding && b.dataset.hudLock === state.lockTarget)));
   if (!frame.path || frame.unavailable) { svg.replaceChildren(); setData(svg, 'available', 'false'); return; }
   setData(svg, 'available', 'true');
   setData(svg, 'observer', String(frame.number ?? 'you'));
-  const options = { ...hudOptions(container), ...frame, gazeProgressDeg: state.holding ? state.progressDeg : 0, scope: `${scope}-hud`, padlockTarget: state.lockTarget,
+  // The gaze (0.17.0): the look the panel moves (drag, PAD LOCK pan / return); held and arrived, locked on the target.
+  const gaze = { look: state.look, padlockActive: state.holding, lockOnTarget: state.holding && state.locked };
+  const options = { ...hudOptions(container), ...frame, ...gaze, scope: `${scope}-hud`, padlockTarget: state.lockTarget,
     lookAt: state.lockTarget === 'WM' ? frame.otherAircraft?.state : undefined };
   const key = JSON.stringify({ ...hudOptions(container), state: frame.state, timeSec: frame.timeSec, gridStepFt: frame.gridStepFt,
-    otherAircraft: frame.otherAircraft, fleet: (frame.fleet ?? []).map(a => [a.number, a.state]), gazeProgressDeg: options.gazeProgressDeg, padlockTarget: state.lockTarget });
+    otherAircraft: frame.otherAircraft, fleet: (frame.fleet ?? []).map(a => [a.number, a.state]), ...gaze, padlockTarget: state.lockTarget });
   const rendered = viewCache.draw(svg, frame.path, key, () => renderBdpHudView(svg, frame.path, options));
   state.progressDeg = rendered.progressDeg;
+  state.gazeLook = rendered.gazeLook ?? null;
+  if (rendered.look) state.look = rendered.look;
+  setData(svg, 'look', `${rendered.look ? rendered.look.yawDeg.toFixed(1) : 0}/${rendered.look ? rendered.look.pitchDeg.toFixed(1) : 0}`);
   setData(svg, 'fovDeg', rendered.fovDeg.toFixed(2));
   setData(svg, 'zoom', String(Math.round((state.hudZoom || 1) * 100)));
   const output = container.querySelector('[data-bdp-hud="zoom-reset"]');
@@ -595,16 +629,34 @@ function drawHudFrame(container, scope) {
 // The HUD's time: the clock's, else its start, Roll-in −3 s (owner handoff §3.1).
 const hudTime = (state) => (Number.isFinite(state.timeSec) ? state.timeSec : BDP_FLIGHT_PATH_V0_1.hudStartSec);
 
-// While held, gaze approaches the selected target at 60°/s. Release immediately restores forward view.
-// One animation frame loop per container runs only while held.
+// While held, the gaze turns toward the selected target at the Pan speed (60°/s at 1×) and then stays locked on it;
+// released (or a double-click after Mouse look) it comes back to the HUD at the Return speed (0.17.0; it was immediate).
+// One animation frame loop per container runs only while held or coming back.
 function padlockFrame(container, scope, now) {
   const state = flightState(container);
-  if (!state.holding || !container.isConnected || !container.querySelector("svg.bdp-hud-svg")?.getClientRects().length) { state.holding = false; state.progressDeg = 0; state.lockOwner = null; state.frame = 0; container.querySelectorAll('[data-hud-lock]').forEach(b => b.setAttribute('aria-pressed', 'false')); return; }
+  if ((!state.holding && !state.returning) || !container.isConnected || !container.querySelector("svg.bdp-hud-svg")?.getClientRects().length) {
+    if (state.holding || state.returning) resetGaze(state);
+    state.frame = 0;
+    container.querySelectorAll('[data-hud-lock]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    return;
+  }
   const dt = state.lastFrame === null ? 0 : Math.min(.1, (now - state.lastFrame) / 1000);
   state.lastFrame = now;
-  state.progressDeg += 60 * dt;
+  if (state.holding && !state.locked && state.gazeLook) {
+    const step = stepHudLook(state.look, state.gazeLook, gazeRate(container, "pan-speed") * dt);
+    state.look = step.look;
+    state.locked = step.reached;
+  } else if (state.returning) {
+    const step = stepHudLook(state.look, { yawDeg: 0, pitchDeg: 0 }, gazeRate(container, "return-speed") * dt);
+    state.look = step.look;
+    if (step.reached) state.returning = false;
+  }
   drawHud(container, scope);
-  state.frame = state.holding ? requestAnimationFrame(time => padlockFrame(container, scope, time)) : 0;
+  state.frame = state.holding || state.returning ? requestAnimationFrame(time => padlockFrame(container, scope, time)) : 0;
+}
+function runGaze(container, scope) {
+  const state = flightState(container);
+  if (!state.frame) { state.lastFrame = null; state.frame = requestAnimationFrame(time => padlockFrame(container, scope, time)); }
 }
 
 function installFlightControls(container, scope) {
@@ -740,8 +792,7 @@ function installFlightControls(container, scope) {
     // Camera only: FOV, zoom and the padlock gaze; never the inputs, the SEM or the clock.
     const fov = container.querySelector('[data-bdp-hud="fov"]');
     if (fov) fov.value = String(BDP_HUD_VIEW_V0_1.defaults.fovDeg);
-    state.holding = false;
-    state.progressDeg = 0;
+    resetGaze(state);
     container.querySelector('[data-bdp-hud="padlock"]')?.setAttribute("aria-pressed", "false");
     hudZoomTo(1);
   });
@@ -756,19 +807,25 @@ function installFlightControls(container, scope) {
       drawHud(container, scope);
     });
   });
+  // stop: the gaze back on the HUD at once (a cancel); release: the held PAD LOCK lets go and the view comes back at the
+  // Return speed (0.17.0).
   const stop = () => {
-    state.holding = false; state.progressDeg = 0; state.lockOwner = null; state.lastFrame = null;
-    if (state.frame) cancelAnimationFrame(state.frame);
-    state.frame = 0;
+    resetGaze(state);
     drawHud(container, scope);
   };
   state.stopHud = stop;
+  const release = () => {
+    state.holding = false; state.locked = false; state.lockOwner = null; state.returning = !hudLookIsForward(state.look);
+    drawHud(container, scope);
+    if (state.returning) runGaze(container, scope);
+  };
   for (const button of container.querySelectorAll('[data-hud-lock]')) {
     const begin = owner => {
       if (button.disabled) return;
-      stop(); state.lockTarget = button.dataset.hudLock; state.lockOwner = owner; state.holding = true;
+      // From where the view is now (on the way back, or after a free look); a new target unlocks.
+      state.lockTarget = button.dataset.hudLock; state.lockOwner = owner; state.holding = true; state.locked = false; state.returning = false; state.lookDrag = null;
       drawHud(container, scope);
-      state.frame = requestAnimationFrame(time => padlockFrame(container, scope, time));
+      runGaze(container, scope);
     };
     button.addEventListener('pointerdown', event => {
       if (event.button !== 0) return;
@@ -776,18 +833,63 @@ function installFlightControls(container, scope) {
       try { button.setPointerCapture(event.pointerId); } catch {}
       begin(`p:${event.pointerId}`);
     });
-    for (const name of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(name, event => { if (state.lockOwner === `p:${event.pointerId}`) stop(); });
+    for (const name of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(name, event => { if (state.lockOwner === `p:${event.pointerId}`) release(); });
     button.addEventListener('keydown', event => { if ([' ','Enter'].includes(event.key)) { event.preventDefault(); if (!event.repeat) begin(`k:${button.dataset.hudLock}:${event.key}`); } });
-    button.addEventListener('keyup', event => { if (state.lockOwner === `k:${button.dataset.hudLock}:${event.key}`) { event.preventDefault(); stop(); } });
-    button.addEventListener('blur', () => { if (state.lockOwner?.startsWith('k:')) stop(); });
+    button.addEventListener('keyup', event => { if (state.lockOwner === `k:${button.dataset.hudLock}:${event.key}`) { event.preventDefault(); release(); } });
+    button.addEventListener('blur', () => { if (state.lockOwner?.startsWith('k:')) release(); });
     button.addEventListener('contextmenu', event => event.preventDefault());
   }
   container.querySelectorAll('[data-hud-observer]').forEach(button => button.addEventListener('click', () => { stop(); state.observer = button.dataset.hudObserver; drawHud(container, scope); }));
+  // Mouse look (0.17.0): while On, a drag on the HUD turns the view with the pointer — the scene moves one screen pixel
+  // per pixel (the current FOV over the HUD's height) — and the view stays where it is left; a double-click brings it
+  // back at the Return speed. Not while PAD LOCK is held. Only the drag area takes the touch while On.
+  const svgHud = container.querySelector('[data-bdp-diagram="hud"] svg.bdp-hud-svg');
+  const lookButton = container.querySelector('[data-bdp-hud="mouse-look"]');
+  const applyMouseLook = () => {
+    setAttr(lookButton, 'aria-pressed', String(state.mouseLook));
+    setText(lookButton, `Mouse look: ${state.mouseLook ? 'On' : 'Off'}`);
+    if (svgHud) { svgHud.style.cursor = state.mouseLook ? 'grab' : ''; svgHud.style.touchAction = state.mouseLook ? 'none' : ''; svgHud.style.userSelect = state.mouseLook ? 'none' : ''; }
+  };
+  lookButton?.addEventListener('click', () => { state.mouseLook = !state.mouseLook; state.lookDrag = null; applyMouseLook(); });
+  let lookQueued = false;
+  svgHud?.addEventListener('pointerdown', event => {
+    if (!state.mouseLook || state.holding || event.button !== 0 || svgHud.dataset.available !== 'true') return;
+    event.preventDefault();
+    try { svgHud.setPointerCapture(event.pointerId); } catch {}
+    state.returning = false;
+    state.lookDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    svgHud.style.cursor = 'grabbing';
+  });
+  svgHud?.addEventListener('pointermove', event => {
+    const drag = state.lookDrag;
+    if (!drag || drag.id !== event.pointerId || state.holding) return;
+    const height = svgHud.getBoundingClientRect().height || BDP_HUD_VIEW_V0_1.canvas.height;
+    const k = (Number(svgHud.dataset.fovDeg) || BDP_HUD_VIEW_V0_1.defaults.fovDeg) / height;
+    const yaw = state.look.yawDeg + (event.clientX - drag.x) * k;
+    state.look = { yawDeg: ((yaw + 180) % 360 + 360) % 360 - 180, pitchDeg: Math.min(90, Math.max(-90, state.look.pitchDeg - (event.clientY - drag.y) * k)) };
+    drag.x = event.clientX; drag.y = event.clientY;
+    if (!lookQueued) { lookQueued = true; requestAnimationFrame(() => { lookQueued = false; drawHud(container, scope); }); }
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) svgHud?.addEventListener(name, event => {
+    if (state.lookDrag?.id !== event.pointerId) return;
+    state.lookDrag = null;
+    if (svgHud) svgHud.style.cursor = state.mouseLook ? 'grab' : '';
+  });
+  svgHud?.addEventListener('dblclick', event => {
+    if (!state.mouseLook || state.holding) return;
+    event.preventDefault();
+    state.lookDrag = null;
+    state.returning = !hudLookIsForward(state.look);
+    if (state.returning) runGaze(container, scope);
+  });
   container.querySelector('[data-hud-pair]')?.addEventListener('change', event => { const number = Number(event.target.value); stop(); state.pair = number; drawHud(container, scope); });
   container.querySelector('[data-bdp-diagram="hud"]')?.addEventListener('toggle', event => { if (!event.currentTarget.open) stop(); });
-  window.addEventListener('blur', stop);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-  container.addEventListener('toggle', event => { if (event.target instanceof HTMLDetailsElement && !event.target.open) stop(); }, true);
+  // A lost focus, a hidden page or any closed section cannot show PAD LOCK's release or a drag's end, so they let go of
+  // both; a free look the user left stays where it is (0.17.0). Closing the HUD panel itself resets it, above.
+  const letGo = () => { state.lookDrag = null; if (state.holding) release(); };
+  window.addEventListener('blur', letGo);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+  container.addEventListener('toggle', event => { if (event.target instanceof HTMLDetailsElement && !event.target.open) letGo(); }, true);
 
 }
 
@@ -944,8 +1046,8 @@ function clearFlightViews(container) {
   const state = flightStates.get(container);
   if (state) {
     state.hudContext = null;
-    if (state.frame) cancelAnimationFrame(state.frame);
-    Object.assign(state, { path: null, frame: 0, lastFrame: null, holding: false, progressDeg: 0 });
+    resetGaze(state);
+    state.path = null;
   }
   container.querySelector('[data-bdp-hud="padlock"]')?.setAttribute("aria-pressed", "false");
   container.querySelectorAll('[data-bdp-diagram="3d"] svg.bdp-3d-svg, [data-bdp-diagram="hud"] svg.bdp-hud-svg').forEach((svg) => svg.replaceChildren());
