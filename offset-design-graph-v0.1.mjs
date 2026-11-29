@@ -6,13 +6,13 @@
 // Points are solved in Web Workers side by side (in-thread when a Worker cannot start). Nothing is saved.
 // The drawing and controls are the POP-UP graph's (popup-design-graph-v0.1 0.1.10) without its POP-UP planning steps.
 // Styles: ../popup/popup-design-graph-v0.1.css.
-import { mountOffsetDesignSteps } from "./offset-design-steps-ui-v0.1.mjs?v=0.1.16";
+import { mountOffsetDesignSteps } from "./offset-design-steps-ui-v0.1.mjs?v=0.1.17";
 import { OFFSET_SWEEP_INPUTS, OFFSET_SWEEP_OUTPUTS, sweepBaseline, sweepInputInMode, sweepInputValue, sweepModeOf, sweepValues } from "./AG/bombing/offset-bombing/offset-dependency-sweep-v0.1.mjs?v=0.1.0";
 
 // 0.1.1 (owner 2026-11-23, "핍업 부분 뺀 나머지를 옮겨줘"): the planning steps (offset-design-steps-ui-v0.1: BDP, Offset
 // conditions with the Top View region, Fine tune) on top; the graph stays below.
 // 0.1.2 (owner 2026-11-23): steps UI 0.1.1 (the #2 step); the pool answers "followerTime" too.
-export const OFFSET_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "offset-design-graph-v0.1", version: "0.1.17" });
+export const OFFSET_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "offset-design-graph-v0.1", version: "0.1.18" });
 // 0.1.16 (owner 2026-11-28, "디자이너 빠져나가면 계산 중지"): pool.stop() — leaving the Design tab drops the queue and
 // terminates the running Workers; an unfinished graph is drawn again on the next entry.
 // 0.1.11 (owner 2026-11-24): steps UI 0.1.11, worker 0.1.9 (#2 Tracking Time / Dive time matching).

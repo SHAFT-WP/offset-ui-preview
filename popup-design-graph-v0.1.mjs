@@ -6,7 +6,7 @@
 // cursor (Shift: X only, Alt: Y only), drag pans, double-click resets; on a phone two fingers pinch. Points are solved
 // in Web Workers side by side (in-thread when a Worker cannot start). Nothing is saved.
 import { POPUP_SWEEP_INPUTS, POPUP_SWEEP_OUTPUTS, sweepBaseline, sweepInputValue, sweepModeOf, sweepValues } from "./AG/bombing/popup/popup-dependency-sweep-v0.1.mjs?v=0.1.3";
-import { mountPopupDesignSteps } from "./popup-design-steps-ui-v0.1.mjs?v=0.1.16";
+import { mountPopupDesignSteps } from "./popup-design-steps-ui-v0.1.mjs?v=0.1.17";
 import { OFFSET_ANGLE_GRID, POPUP_ANGLE_GRID, POPUP_DESIGN_LIMITS, designSteps, offsetAngleRange, popupAngleWindow } from "./AG/bombing/popup/popup-design-steps-v0.1.mjs?v=0.1.1";
 
 // 0.1.1 (owner 2026-11-18, the planning procedure): Step by Step above the graph — BDP, Popup Angle window (Offset-Popup
@@ -15,7 +15,7 @@ import { OFFSET_ANGLE_GRID, POPUP_ANGLE_GRID, POPUP_DESIGN_LIMITS, designSteps, 
 // 0.1.2 (owner 2026-11-20, DESIGN-STEPS.md S1): the four planning steps (popup-design-steps-ui-v0.1) on top; the
 // Step by Step box folds inside step 2 as "범위 계산" until S2 replaces it; the graph stays below.
 // 0.1.3 (owner 2026-11-20 follow-up): import tokens only (steps UI 0.1.4, worker 0.1.5, region 0.1.1 both Roll-in sides).
-export const POPUP_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "popup-design-graph-v0.1", version: "0.1.14" });
+export const POPUP_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "popup-design-graph-v0.1", version: "0.1.16" });
 // 0.1.14 (owner 2026-11-29): steps UI 0.1.16 (step 5 #2 설정); worker 0.1.4 and the in-thread pool answer "followerTime"
 // and "followerRegion" (popup-follower-v0.1); the steps get their own followerPool for the #2 Top View.
 // 0.1.13 (owner 2026-11-28, "디자이너 빠져나가면 계산 중지"): pool.stop() — leaving the Design tab stops the graph, the

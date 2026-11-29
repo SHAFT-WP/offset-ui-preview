@@ -21,7 +21,7 @@ import { installSvgViewport } from "./common/diagram/svg-viewport-v0.1.mjs?v=0.1
 // (and whether a cross-over is needed; the cross-over path itself is S2), the release time relative to #1's impact as
 // a target (− = before the impact) with #1's Bomb TOF beside it, #2's Offset fields with their LOCKs (copies of the #2
 // slot's fields), and "시간 맞추기" (offset-follower-time-v0.1: #2's Angle Off or its Roll-in position).
-export const OFFSET_DESIGN_STEPS_UI_V0_1 = Object.freeze({ id: "offset-design-steps-ui-v0.1", version: "0.1.16" });
+export const OFFSET_DESIGN_STEPS_UI_V0_1 = Object.freeze({ id: "offset-design-steps-ui-v0.1", version: "0.1.17" });
 // 0.1.15 (owner 2026-11-28: "롤인 고도를 움직이는 이유는 해가 없는 상황을 극복하기 위한 것", "미세 튜닝으로 옮기는 것이 좋겠네",
 // "approaching range에서 속도 유지하면서 상승하려면 한계가 클 것", "디자이너 빠져나가면 계산 중지"): step 2's "Roll-in 고도 변경
 // 허용" is gone (with the VRP and the Offset Angle held it drew every Roll-in Point on the one Approach line); step 3 is
@@ -277,8 +277,22 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
   const pumpG = el("input", { type: "text", inputmode: "decimal", "aria-label": "Pumping G", "data-design-pump-g": "", value: "4" });
   const pumpButton = el("button", { class: "btn", type: "button", "data-design-pump-apply": "", text: "Pumping 적용" });
   const pumpStatus = el("p", { class: "design-graph-status", role: "status", "data-design-pump-status": "", text: "" });
+  // Step 5 first choice (owner 2026-11-29, "a로 하자" / "어차피 1번기가 결정이 되었으니까 2번기도 된다"): Echelon / Bracket
+  // is chosen first; with #1's Roll-in side known it decides #2's L / R, typed as #2's Attack Heading on that side of
+  // the Run-In (Attack Heading LOCK), so the pumping, the #2 Top View and the time matching all work on that side.
+  const leadSideSelect = el("select", { "aria-label": "#1 Roll-in 방향 (Left / Right)", "data-design-lead-side": "" },
+    el("option", { value: "LEFT", text: "Left" }),
+    el("option", { value: "RIGHT", text: "Right" }));
+  const leadSideStatus = el("p", { class: "design-graph-status", role: "status", "data-design-lead-side-status": "", text: "" });
+  const pairSelect = el("select", { "aria-label": "#2 공격방향 (Echelon / Bracket)", "data-design-pairing": "" },
+    el("option", { value: "ECHELON", text: "Echelon (#1과 같은 방향)" }),
+    el("option", { value: "BRACKET", text: "Bracket (#1과 반대 방향)" }));
+  const pairStatus = el("p", { class: "design-graph-status", role: "status", "data-design-pairing-status": "", text: "" });
   const followerCard = card(5, "#2 설정", "2번기는 포메이션부터 봅니다. 공격방향(L/R)은 #1과 같으면 Echelon, 반대면 Bracket. 공격방향이 포메이션 쪽과 다르면 pumping: 공격 쪽으로 90° 선회, Run-In을 가로질러 리더 꼬리 뒤를 지날 때 반대로 90° 선회 (기본 4G, #2 Offset 속도). Pumping 적용은 끝난 위치를 #2 Formation에 넣습니다. 시간차 = #1 폭탄 Impact 기준 #2 Release 시간 (− = Impact 전 몇 초). 시간 맞추기는 #2의 Angle Off, 또는 Offset 조건(Offset Angle / Action Range, Angle Off는 그대로)으로 Roll-in 위치를 옮겨 맞춥니다.", [
     // #2 BDP (owner 2026-11-28, "넘버2도 bdp있어야 할 것"): #2's own BDP inputs (its slot's fields, LOCKs shared) and results.
+    sub("#2 공격방향 (먼저 고르기)"),
+    grid(tuneField("Echelon / Bracket", pairSelect, "#1 방향 기준으로 #2 L/R이 정해집니다"), readout("attackSide2", "공격방향 #2", "결과 · Roll-in 방향 L/R")),
+    pairStatus,
     sub("#2 BDP (폭탄 투하 조건)"),
     grid(followerLink("diveAngleDeg", "Dive Angle (deg)", "#2 강하각", ["diveAngleLocked"]),
       followerLink("releaseAltitudeMslFt", "Release Altitude (ft MSL)", "#2 폭탄 투하 고도"),
@@ -287,7 +301,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
       followerLink("rollInAltitudeMslFt", "Roll-in Altitude (ft MSL)", "#2 · Tracking Time과 짝", ["rollInAltitudeLocked"]),
       readout("map2", "MAP #2 (NM)", "Roll-in 지점 ~ 표적 거리"), readout("minAlt2", "MINALT #2 (ft MSL)", "회복 최저 고도")),
     sub("#2 Formation · Pumping"),
-    grid(readout("formation2", "Formation #2", "#1 기준 · L/R · 각도 · 거리"), readout("attackSide2", "공격방향 #2", "Roll-in 방향"), readout("crossover2", "Pumping", "포메이션 쪽 ≠ 공격방향")),
+    grid(readout("formation2", "Formation #2", "#1 기준 · L/R · 각도 · 거리"), readout("crossover2", "Pumping", "포메이션 쪽 ≠ 공격방향")),
     grid(tuneField("Pumping G (G)", pumpG, "기본 4G · 수평 선회"), readout("pumpPath", "Pumping 경로", "선회반경 · 직선 · 시간"), readout("pumpEnd", "Pumping 후 #2", "공격 쪽 · 각도 · 거리")),
     el("div", { class: "design-graph-actions" }, pumpButton),
     pumpStatus,
@@ -323,6 +337,8 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     card(2, "Offset 조건", "VRP와 Offset Angle을 정합니다. 지금 Roll-in 고도로 그 Offset Angle이 나오는 Angle Off를 3단계에서 찾고, 해가 없거나 조금 어긋나면 4단계 미세튜닝에서 Roll-in 고도로 메이크업합니다(상승·하강 한도 안에서). 확정 = VRP LOCK.", [
       grid(readout("reference", "Reference", "VRP / VIP"), link("vrpRangeNm"),
         tuneField("Offset Angle (deg)", targetOa, "Run-In → Approaching Heading · 목표")),
+      grid(tuneField("#1 Roll-in 방향", leadSideSelect, "Run-In 기준 L/R (방위) · 고르면 #1 Attack Heading이 그쪽으로")),
+      leadSideStatus,
     ]),
     // Step 3 (owner 2026-11-25): a short note, the map (3-1) and the Top View (3-2) under their own headings, the target
     // crossings as buttons that apply.
@@ -459,6 +475,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     const resolved = ar?.result?.resolved ?? {};
     const approachSec = ar?.result?.timing?.approachSec;
     syncLinks();
+    syncLeadSide();
     const notes = [...(ar?.errors ?? []), ...(ar?.warnings ?? [])];
     statusLine.textContent = !ar ? "#1의 계산 결과가 아직 없습니다." : `#1 ${ar.status}${notes.length ? ` · ${notes[0]}` : ""}`;
     statusLine.dataset.level = !ar ? "none" : ar.status === "VALID" ? "ok" : ar.status === "WARNING" ? "warn" : "bad";
@@ -559,6 +576,8 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     const why2 = ar2?.errors?.[0] ?? ar2?.error ?? ar2?.messages?.[0] ?? null;
     const pairing = attackPairing(answer?.output?.aircraftResults?.[1]?.result?.geometry?.direction?.rollDirection, attack);
     setOut("attackSide2", attack ? `${SIDE_LR[attack]} · ${pairing === "ECHELON" ? "Echelon" : pairing === "BRACKET" ? "Bracket" : "-"}${attackGuessed ? " (#2 결과 없음, 입력값 기준)" : ""}` : `- (#2 계산 결과 없음${why2 ? `: ${why2}` : ""})`, attack ? null : "warn");
+    if (pairing && document.activeElement !== pairSelect) pairSelect.value = pairing;
+    pairSelect.disabled = busy || !answer?.output?.aircraftResults?.[1]?.result?.geometry?.direction?.rollDirection;
     const cross = f && attack ? f.side !== attack : null;
     setOut("crossover2", cross === null ? "-" : cross ? `필요 (편대 ${SIDE_LR[f.side]} → 공격 ${SIDE_LR[attack]})` : "불필요", cross ? "warn" : cross === false ? "ok" : null);
     // #2's Offset TAS, else #1's (#2 without an answer).
@@ -596,6 +615,66 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
   let pumpEdited = false;
   pumpG.addEventListener("input", () => { pumpEdited = false; renderFollower(); });
   // Pumping 적용: #2's formation becomes the end of the pumping (side, bearing, distance typed into #2's own fields).
+  pairSelect.addEventListener("change", () => run(applyPairing));
+  async function applyPairing() {
+    const g1 = answer?.output?.aircraftResults?.[1]?.result?.geometry;
+    const leadSide = g1?.direction?.rollDirection;
+    const runIn = Number(g1?.runInHeadingDeg ?? answer?.output?.aircraftResults?.[1]?.result?.resolved?.runInHeadingDeg);
+    if (!leadSide || !Number.isFinite(runIn)) { pairStatus.textContent = "#1의 Roll-in 방향이 정해져야 고를 수 있습니다."; return; }
+    const want = pairSelect.value === "ECHELON" ? leadSide : leadSide === "RIGHT" ? "LEFT" : "RIGHT";
+    const ar2 = answer?.output?.aircraftResults?.[FOLLOWER];
+    const signed = (h) => ((h - runIn + 540) % 360) - 180;
+    // The size of #2's turn off the Run-In is kept (its Attack Heading now, else its input, else #1's); only the side moves.
+    const cands = [ar2?.result?.resolved?.attackHeadingDeg, ar2?.result?.geometry?.attackHeadingDeg, answer?.input?.aircraft?.[FOLLOWER]?.values?.attackHeadingDeg, g1.attackHeadingDeg].map(Number).filter(Number.isFinite);
+    let size = cands.length ? Math.abs(signed(cands[0])) : 30;
+    if (size < 1) size = Math.abs(signed(Number(g1.attackHeadingDeg))) || 30;
+    const atk = (((runIn + (want === "RIGHT" ? size : -size)) % 360) + 360) % 360;
+    const current = ar2?.result?.geometry?.direction?.rollDirection;
+    if (current === want) { pairStatus.textContent = `이미 ${pairSelect.value === "ECHELON" ? "Echelon" : "Bracket"}입니다 (#2 ${SIDE_LR[want]}).`; return; }
+    const click = async (key, on) => { const main = followerMain(key); if (main && pressed(main) !== on) { const answered = nextAnswer(); main.click(); await settled(answered); } };
+    const main = followerMain("attackHeadingDeg");
+    if (!main) { pairStatus.textContent = "#2 Attack Heading 칸을 찾을 수 없습니다."; return; }
+    await click("angleOffLocked", false);
+    const answered = nextAnswer();
+    main.value = String(Math.round(atk)).padStart(3, "0");
+    main.dispatchEvent(new Event("input", { bubbles: true }));
+    main.dispatchEvent(new Event("change", { bubbles: true }));
+    await settled(answered);
+    await click("attackHeadingLocked", true);
+    pairStatus.textContent = `${pairSelect.value === "ECHELON" ? "Echelon" : "Bracket"}: #1 ${SIDE_LR[leadSide]} → #2 ${SIDE_LR[want]} · #2 Attack Heading ${String(Math.round(atk)).padStart(3, "0")}° (Run-In에서 ${Math.round(size)}°, LOCK). 헤딩은 아래 #2 Top View와 시간 맞추기로 다듬으세요.`;
+  }
+  // #1's Roll-in side chosen (owner 2026-11-29, "#1은 어때? Left/Right 혹은 East West이런게 있어야 하지 않나?"): #1's
+  // Attack Heading typed on that side of the Run-In (the same turn off the Run-In), Attack Heading LOCK; #2 then keeps
+  // its Echelon / Bracket.
+  const COMPASS = ["북", "북동", "동", "남동", "남", "남서", "서", "북서"];
+  const compassOf = (h) => COMPASS[Math.round((((h % 360) + 360) % 360) / 45) % 8];
+  function syncLeadSide() {
+    const g1 = answer?.output?.aircraftResults?.[1]?.result?.geometry;
+    const runIn = Number(g1?.runInHeadingDeg ?? answer?.output?.aircraftResults?.[1]?.result?.resolved?.runInHeadingDeg);
+    for (const o of leadSideSelect.options) o.textContent = `${o.value === "RIGHT" ? "Right" : "Left"}${Number.isFinite(runIn) ? ` (${compassOf(runIn + (o.value === "RIGHT" ? 90 : -90))}쪽)` : ""}`;
+    const side = g1?.direction?.rollDirection;
+    if (side && document.activeElement !== leadSideSelect) leadSideSelect.value = side;
+    leadSideSelect.disabled = busy || !Number.isFinite(runIn);
+  }
+  leadSideSelect.addEventListener("change", () => run(async () => {
+    const g1 = answer?.output?.aircraftResults?.[1]?.result?.geometry;
+    const runIn = Number(g1?.runInHeadingDeg ?? answer?.output?.aircraftResults?.[1]?.result?.resolved?.runInHeadingDeg);
+    if (!Number.isFinite(runIn)) { leadSideStatus.textContent = "#1 Run-In 헤딩이 있어야 고를 수 있습니다."; return; }
+    const want = leadSideSelect.value;
+    if (g1?.direction?.rollDirection === want) { leadSideStatus.textContent = `이미 ${want === "RIGHT" ? "Right" : "Left"}입니다.`; return; }
+    const signed = (h) => ((h - runIn + 540) % 360) - 180;
+    let size = Math.abs(signed(Number(g1?.attackHeadingDeg ?? answer?.input?.aircraft?.[1]?.values?.attackHeadingDeg)));
+    if (!(size >= 1)) size = 30;
+    const atk = (((runIn + (want === "RIGHT" ? size : -size)) % 360) + 360) % 360;
+    const text = String(Math.round(atk)).padStart(3, "0");
+    const keepPairing = pairSelect.value; // the render below would show the pairing the move leaves, not the chosen one
+    await press(mainLock("angleOffDeg"), false);
+    await setField("attackHeadingDeg", text);
+    await press(mainLock("attackHeadingDeg"), true);
+    leadSideStatus.textContent = `#1 ${want === "RIGHT" ? "Right" : "Left"} (${compassOf(runIn + (want === "RIGHT" ? 90 : -90))}쪽) · #1 Attack Heading ${text}° (Run-In에서 ${Math.round(size)}°, LOCK).`;
+    // #2 keeps the Echelon / Bracket chosen in step 5.
+    if (Number(answer?.input?.flightSize ?? 1) >= FOLLOWER) { pairSelect.value = keepPairing; await applyPairing(); }
+  }));
   pumpButton.addEventListener("click", () => run(async () => {
     const path = pump;
     if (!path?.end) return;
