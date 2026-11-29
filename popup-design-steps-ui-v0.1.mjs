@@ -14,7 +14,9 @@ import { POPUP_ANGLE_GRID, popupAngleRange, popupProfileLine } from "./AG/bombin
 import { defaultPopupAngleDeg } from "./AG/bombing/popup/popup-be-v0.2.mjs?v=0.2.6";
 import { renderAngleCharts, renderProfile } from "./popup-design-popup-chart-v0.1.mjs?v=0.1.3";
 import { ANGLE_OFF_GRID, coarseFirst, insideSpan, regionBaseline, regionSummary } from "./AG/bombing/popup/popup-offset-region-v0.1.mjs?v=0.1.3";
-import { POPUP_DESIGN_TOPVIEW_V0_1, renderRegionTopView } from "./popup-design-topview-v0.1.mjs?v=0.1.11";
+import { POPUP_DESIGN_TOPVIEW_V0_1, pinTopView, renderRegionTopView } from "./popup-design-topview-v0.1.mjs?v=0.1.13";
+import { followerTimeBaseline, releaseFromPredecessorImpactSec } from "./AG/bombing/offset-bombing/offset-follower-time-v0.1.mjs?v=0.1.5";
+import { attackPairing, pumpingPath } from "./AG/bombing/offset-bombing/offset-follower-pumping-v0.1.mjs?v=0.1.0";
 import { installSvgViewport } from "./common/diagram/svg-viewport-v0.1.mjs?v=0.1.5";
 import { fineTuneBaseline } from "./AG/bombing/popup/popup-fine-tune-v0.1.mjs?v=0.1.1";
 
@@ -34,7 +36,12 @@ import { fineTuneBaseline } from "./AG/bombing/popup/popup-fine-tune-v0.1.mjs?v=
 // (common svg-viewport: − / % / + / Fit, drag when zoomed); the profile draws the Approach-Pop leg before the Pop;
 // the Top View region is solved on both Roll-in sides (the Attack Heading mirrored about the Run-In) and drawn in
 // the Offset Top View symbols with the turn paths.
-export const POPUP_DESIGN_STEPS_UI_V0_1 = Object.freeze({ id: "popup-design-steps-ui-v0.1", version: "0.1.15" });
+export const POPUP_DESIGN_STEPS_UI_V0_1 = Object.freeze({ id: "popup-design-steps-ui-v0.1", version: "0.1.16" });
+// 0.1.16 (owner 2026-11-29, "추천대로 진행"): step 5 "#2 설정" — the Offset Design #2 step (offset-design-steps-ui-v0.1
+// 0.1.16) on this page: #2 BDP and #2 POP-UP fields (copies of the #2 slot's, LOCKs shared), Formation, attack side
+// (Echelon / Bracket), Pumping (4 G default), #2 Top View (#2 region swept by Angle Off, Approach-Pop graded, #1's region
+// and path in grey) and 시간 맞추기 (#1 Impact → #2 Release on the POP-UP clock; the Offset page's knobs and order,
+// popup-follower-v0.1). The #2 Roll-in Altitude knob gives no fpm here (the pop-up climb reaches it).
 // 0.1.14 (owner 2026-11-24): "왼쪽으로 오프셋했을 때, 롤인턴 방향이 반대인 경우(즉 왼쪽)는 roll in 가능영역이 아닌 것으로
 // 처리해" — the possible region is only the Roll-in side opposite the Offset turn (the side flown: the BE pairs a left
 // Offset with a right Roll-in and the other way round). The mirrored side (regionMirrorBaseline, 0.1.4) is no longer
@@ -143,7 +150,7 @@ const LINK_LOCKS = Object.freeze({
 const mainOf = (selector, host) => [...document.querySelectorAll(selector)].find((node) => !host.contains(node) && !node.closest(".flight-slot")) ?? null;
 const pressed = (button) => button?.getAttribute("aria-pressed") === "true";
 
-export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool = null, regionPool = null, tunePool = null }) {
+export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool = null, regionPool = null, tunePool = null, followerPool = null }) {
   const root = el("section", { class: "design-wizard", "data-design-wizard": "" });
   const statusLine = el("p", { class: "design-graph-status", role: "status", text: "-" });
   const outs = new Map();
@@ -211,6 +218,7 @@ export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool 
     ipBottomButton.setAttribute("aria-pressed", String(topIpBottom));
     ipBottomButton.classList.toggle("active", topIpBottom);
     renderRegionStep(answer?.output?.aircraftResults?.[1]);
+    renderFollowerRegion();
   });
   const angleOffLock = lockButton("angleOffDeg", "Angle Off");
   const attackLock = lockButton("attackHeadingDeg", "Attack Heading");
@@ -228,8 +236,108 @@ export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool 
   const folded = el("details", { class: "design-step-fold" }, el("summary", { text: "Dive Angle · Release Altitude" }), grid(link("diveAngleDeg"), link("releaseAltitudeMslFt")));
   const rangeFold = rangeTools ? el("details", { class: "design-step-fold" }, el("summary", { text: "범위 계산 (Step by Step)" }), rangeTools) : null;
 
+  // ---- step 5 #2 설정 (owner 2026-11-29, "추천대로 진행"): the Offset Design #2 step (offset-design-steps-ui-v0.1 0.1.16)
+  // on this page, flown by the POP-UP Flight (popup-follower-v0.1). Copies of the #2 slot's fields (data-flight-field,
+  // its POP-UP Angle LOCK data-popup-lock) with their LOCK / ANGLE #1 / TIME #1 buttons (the same state both sides).
+  const FOLLOWER = 2;
+  let followerRegion = null; // step-5 #2 region: { signature, points, done, total, ms }
+  const slotOf = () => document.querySelector(`.flight-slot[data-aircraft="${FOLLOWER}"]`);
+  const followerMain = (key) => slotOf()?.querySelector(`[data-flight-field="${key}"]`) ?? null;
+  // A follower LOCK: "popup:<kind>" is the slot's POP-UP LOCK (data-popup-lock), else its data-flight-field button.
+  const followerLockMain = (lk) => (lk.startsWith("popup:") ? slotOf()?.querySelector(`[data-popup-lock="${lk.slice(6)}"]`) ?? null : followerMain(lk));
+  const followerInputs = [];
+  const followerButtons = [];
+  const followerLink = (key, label, unit, lockKeys = []) => {
+    const input = el("input", { "data-design-follower": key, type: "text", inputmode: "decimal", "aria-label": `#2 ${label}` });
+    followerInputs.push(input);
+    // Typing here types into the #2 slot's own field (its input / change events reach the page's follower handler).
+    const forward = (type) => {
+      const main = followerMain(key);
+      if (!main) return;
+      main.value = input.value;
+      main.dispatchEvent(new Event(type, { bubbles: true }));
+    };
+    input.addEventListener("input", () => forward("input"));
+    input.addEventListener("change", () => forward("change"));
+    const buttons = lockKeys.map((lk) => {
+      const b = el("button", { class: "lock-button", type: "button", "data-design-follower-lock": lk, "aria-pressed": "false", text: "LOCK" });
+      b.addEventListener("click", (event) => { event.preventDefault(); run(async () => { const main = followerLockMain(lk); if (main) { const answered = nextAnswer(); main.click(); await settled(answered); } }); });
+      followerButtons.push(b);
+      return b;
+    });
+    const title = buttons.length ? el("span", { class: "lock-title" }, el("span", { text: label }), el("span", { class: "lock-group" }, ...buttons)) : el("span", { text: label });
+    return el("label", { class: "field" }, title, input, el("span", { class: "unit", text: unit }));
+  };
+  // Step 5 #2 Top View: its own IP Bottom button (the same setting as step 3's).
+  const ipBottomButton2 = el("button", { class: "capture-button view-toggle active", type: "button", "aria-pressed": "true", title: "Run-In (IP → Target) up; off = north up", text: "IP Bottom" });
+  ipBottomButton2.addEventListener("click", () => ipBottomButton.click());
+  const followerSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  followerSvg.setAttribute("class", "design-steps-svg design-topview-svg");
+  followerSvg.setAttribute("data-design-follower-topview", "");
+  followerSvg.setAttribute("role", "img");
+  followerSvg.setAttribute("aria-label", "Top View possible region of #2 with #1");
+  const followerRegionStatus = el("p", { class: "design-graph-status", role: "status", "data-design-follower-region-status": "", text: "" });
+  const timeTarget = el("input", { type: "text", inputmode: "decimal", "aria-label": "#1 Impact 기준 #2 Release (s)", "data-design-time-target": "" });
+  const timeKnob = el("select", { "aria-label": "시간 맞추는 쪽", "data-design-time-knob": "" },
+    el("option", { value: "auto", text: "자동 (아래 순서대로)" }),
+    el("option", { value: "angleOffTime", text: "추천: #2 Angle Off (TIME #1 켜고 Offset 조건 계산)" }),
+    el("option", { value: "angleOff", text: "#2 Angle Off" }),
+    el("option", { value: "offsetAngle", text: "Roll-in 위치: #2 Offset Angle" }),
+    el("option", { value: "actionRange", text: "Roll-in 위치: #2 Action Range" }),
+    el("option", { value: "trackingTime", text: "#2 Tracking Time (입력값 → 3 s)" }),
+    el("option", { value: "followerDive", text: "#2 Dive Angle (Track 3 s, 50° 이하)" }),
+    el("option", { value: "trackingTimeMin", text: "#2 Tracking Time (3 → 2 s)" }),
+    el("option", { value: "leadAngleOff", text: "해가 없을 때: #1 Angle Off" }),
+    el("option", { value: "leadDive", text: "해가 없을 때: #1 Dive Angle (50° 이하)" }),
+    el("option", { value: "rollInAltitude", text: "그래도 없을 때: #2 Roll-in Altitude (LOCK 해제 시)" }),
+    el("option", { value: "formationDistance", text: "마지막: #2 Formation 거리" }),
+    el("option", { value: "formationBearing", text: "마지막: #2 Formation 각도" }));
+  // Roll-in 고도 변경: LOCK (default) = the matcher never changes #2's Roll-in Altitude; released, it may. On this page the
+  // new Roll-in Altitude is reached by #2's pop-up climb, so there is no level-speed pitch (fpm) as on the Offset page.
+  const altLock = el("button", { class: "lock-button active", type: "button", "data-design-alt-change-lock": "", "aria-pressed": "true", "aria-label": "Lock Roll-in 고도 변경", text: "LOCKED" });
+  const altOut = el("output", { class: "readout", "data-design-alt-change-out": "", text: "-" });
+  const timeButton = el("button", { class: "btn", type: "button", "data-design-time-solve": "", text: "시간 맞추기" });
+  const timeStatus = el("p", { class: "design-graph-status", role: "status", "data-design-time-status": "", text: "목표 시간을 넣고 시간 맞추기를 누르세요. − = #1 Impact 전." });
+  const pumpG = el("input", { type: "text", inputmode: "decimal", "aria-label": "Pumping G", "data-design-pump-g": "", value: "4" });
+  const pumpButton = el("button", { class: "btn", type: "button", "data-design-pump-apply": "", text: "Pumping 적용" });
+  const pumpStatus = el("p", { class: "design-graph-status", role: "status", "data-design-pump-status": "", text: "" });
+  const sub = (text) => el("h4", { class: "design-step-sub", text });
+  const followerCard = card(5, "#2 설정", "2번기는 포메이션부터 봅니다. 공격방향(L/R)은 #1과 같으면 Echelon, 반대면 Bracket. 공격방향이 포메이션 쪽과 다르면 pumping: 공격 쪽으로 90° 선회, Run-In을 가로질러 리더 꼬리 뒤를 지날 때 반대로 90° 선회 (기본 4G, #2 Offset 속도). Pumping 적용은 끝난 위치를 #2 Formation에 넣습니다. 시간차 = #1 폭탄 Impact 기준 #2 Release 시간 (− = Impact 전 몇 초, POP-UP 시계). 시간 맞추기는 #2의 Angle Off, 또는 Offset 조건(Offset Angle / Action Range, Angle Off는 그대로)으로 Roll-in 위치를 옮겨 맞춥니다.", [
+    sub("#2 BDP (폭탄 투하 조건)"),
+    grid(followerLink("diveAngleDeg", "Dive Angle (deg)", "#2 강하각", ["diveAngleLocked"]),
+      followerLink("releaseAltitudeMslFt", "Release Altitude (ft MSL)", "#2 폭탄 투하 고도"),
+      followerLink("releaseSpeedKcas", "Release Speed (kcas)", "#2 투하 속도 · 비우면 MIL")),
+    grid(followerLink("trackingTimeSec", "Tracking Time (sec)", "#2 · Roll-in 고도와 짝"),
+      followerLink("rollInAltitudeMslFt", "Roll-in Altitude (ft MSL)", "#2 · Tracking Time과 짝", ["rollInAltitudeLocked"]),
+      readout("map2b", "MAP #2 (NM)", "Roll-in 지점 ~ 표적 거리"), readout("minAlt2", "MINALT #2 (ft MSL)", "회복 최저 고도")),
+    sub("#2 POP-UP"),
+    grid(followerLink("popupAngleDeg", "Popup Angle (deg)", "#2", ["popup:angle"]),
+      followerLink("popupG", "Popup G (G)", "#2 · 비우면 #1"),
+      followerLink("popupSpeedKcas", "Pop-up Speed (kcas)", "#2 · 비우면 Initial Speed"),
+      readout("apex2", "Apex #2", "ft MSL · KCAS"), readout("appPop2", "Approach-Pop Time #2 (sec)", "0 s 경고 · 2 s 권장")),
+    sub("#2 Formation · Pumping"),
+    grid(readout("formation2", "Formation #2", "#1 기준 · L/R · 각도 · 거리"), readout("attackSide2", "공격방향 #2", "Roll-in 방향"), readout("crossover2", "Pumping", "포메이션 쪽 ≠ 공격방향")),
+    grid(tuneField("Pumping G (G)", pumpG, "기본 4G · 수평 선회"), readout("pumpPath", "Pumping 경로", "선회반경 · 직선 · 시간"), readout("pumpEnd", "Pumping 후 #2", "공격 쪽 · 각도 · 거리")),
+    el("div", { class: "design-graph-actions" }, pumpButton),
+    pumpStatus,
+    sub("#2 Top View (#2 가능 영역 · 회색 = #1)"),
+    followerRegionStatus,
+    el("div", { class: "design-steps-shell" }, zoomable(followerSvg, POPUP_DESIGN_TOPVIEW_V0_1.canvas.width, POPUP_DESIGN_TOPVIEW_V0_1.canvas.height, { lead: [ipBottomButton2] })),
+    grid(readout("regionAo2", "#2 가능 Angle Off", "Approach-Pop ≥ 0 s"), readout("regionAtk2", "#2 가능 Attack Heading", "Approach-Pop ≥ 0 s"), readout("regionTime2", "#1 Impact → #2 Release 범위 (s)", "− = Impact 전")),
+    grid(readout("release2", "#1 Impact → #2 Release (s)", "현재 · − = Impact 전"), readout("tof1", "#1 Bomb TOF (s)", "참고")),
+    grid(followerLink("offsetAngleDeg", "Offset Angle (deg)", "#2", ["offsetAngleLocked", "sameAngleAsLead"]),
+      followerLink("angleOffDeg", "Angle-Off (deg)", "#2", ["angleOffLocked"]),
+      followerLink("attackHeadingDeg", "Attack Heading (deg)", "#2", ["attackHeadingLocked"]),
+      followerLink("actionRangeNm", "Action Range (NM)", "#2", ["actionRangeLocked", "sameTimeAsLead"]),
+      followerLink("approachRangeNm", "Approach Range (NM)", "#2 · Roll-in 위치", ["approachRangeLocked"])),
+    grid(tuneField("목표: #1 Impact 기준 Release (s)", timeTarget, "− = Impact 전"), tuneField("맞추는 쪽", timeKnob, "자동: TIME #1 + #2 Angle Off → #2 → Track 3 s → Dive → Track 2 s → #1 → #2 고도 → Formation"),
+      el("div", { class: "field" }, el("span", { class: "lock-title" }, el("span", { text: "Roll-in 고도 변경" }), altLock), altOut, el("span", { class: "unit", text: "LOCK = 고도 안 바꿈 · 풀면 #2 고도도 써서 맞춤 (POP-UP 상승으로)" }))),
+    el("div", { class: "design-graph-actions" }, timeButton),
+    timeStatus,
+  ]);
+
   root.append(
-    el("h3", { class: "design-steps-title", text: "단계별 플래닝 (#1)" }),
+    el("h3", { class: "design-steps-title", text: "단계별 플래닝 (#1 · 5단계 #2)" }),
     statusLine,
     card(1, "BDP", "Dive, Release, Tracking (또는 Roll-in Altitude)를 정합니다. MAP은 2단계에서 Popup Angle과 함께 확정됩니다 (Popup Angle이 Roll-in 속도와 Release 속도를 바꿉니다). 확정 = Dive Angle LOCK.", [
       grid(link("diveAngleDeg"), link("releaseAltitudeMslFt"), link("trackingTimeSec"), link("rollInAltitudeMslFt"),
@@ -273,6 +381,7 @@ export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool 
       el("div", { class: "design-graph-actions" }, fineTune),
       tuneStatus,
     ]),
+    followerCard,
   );
   host.prepend(root);
 
@@ -440,6 +549,7 @@ export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool 
     renderPopupStep(ar);
     renderRegionStep(ar);
     syncTune(ar);
+    renderFollower();
     for (const n of [1, 2, 3]) {
       const on = confirmed[n]();
       cards[n].pill.textContent = on ? "확정" : "미확정";
@@ -605,6 +715,7 @@ export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool 
     if (id !== regionJob) return;
     region.ms = performance.now() - started;
     renderRegionStep(answer?.output?.aircraftResults?.[1]);
+    renderFollowerRegion(); // #1's region in grey under #2's
   }
   const span = (r, key, f) => (r && Number.isFinite(r[`${key}FromDeg`]) ? `${f(r[`${key}FromDeg`])}–${f(r[`${key}ToDeg`])}` : null);
   const hdg3 = (v) => String(Math.round(((v % 360) + 360) % 360)).padStart(3, "0");
@@ -658,6 +769,329 @@ export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool 
     setOut("recheckApex", Number.isFinite(p?.apexKcas) ? `${one(p.apexKcas, 0)} KCAS` : "-", Number.isFinite(p?.apexKcas) ? (p.apexKcas < 300 ? "bad" : p.apexKcas > 350 ? "warn" : "ok") : null);
     setOut("recheckAppPop", Number.isFinite(p?.holdDownSec) ? `${one(p.holdDownNm, 2)} NM · ${one(p.holdDownSec)} s` : "-", approachPopLevel(p?.holdDownSec));
   }
+  // ---- step 5: #2 (the Offset page's, offset-design-steps-ui-v0.1 0.1.16, on the POP-UP Flight) ----
+  // 0.1.13 (owner 2026-11-25): TIME #1 with the Angle Off first (recommended), the formation last.
+  const AUTO_ORDER = ["angleOffTime", "angleOff", "offsetAngle", "actionRange", "trackingTime", "followerDive", "trackingTimeMin", "leadAngleOff", "leadDive", "rollInAltitude", "formationDistance", "formationBearing"];
+  const KNOB_LABEL = { angleOffTime: "#2 Angle Off (TIME #1)", formationDistance: "#2 Formation 거리", formationBearing: "#2 Formation 각도", angleOff: "#2 Angle Off", offsetAngle: "#2 Offset Angle", actionRange: "#2 Action Range", trackingTime: "#2 Tracking Time → 3 s", followerDive: "#2 Dive (Track 3 s)", trackingTimeMin: "#2 Tracking Time → 2 s", leadAngleOff: "#1 Angle Off", leadDive: "#1 Dive", rollInAltitude: "#2 Roll-in Altitude" };
+  const TRACK_KNOBS = new Set(["trackingTime", "followerDive", "trackingTimeMin"]);
+  let altChangeLocked = true;
+  altLock.addEventListener("click", (event) => {
+    event.preventDefault();
+    altChangeLocked = !altChangeLocked;
+    altLock.setAttribute("aria-pressed", String(altChangeLocked));
+    altLock.classList.toggle("active", altChangeLocked);
+    altLock.textContent = altChangeLocked ? "LOCKED" : "LOCK";
+  });
+  // The baseline (0.1.11): #2's Tracking Time / Dive state as the user left it, and what the matcher typed over it.
+  // { snapshot: { mode, rollInLocked, trackingTimeSec, rollInAltitudeMslFt, releaseAltitudeMslFt, diveAngleDeg, diveLocked },
+  //   applied: { tt, dive } } (the "release" mode the matcher flies solves #2's Release Altitude, so it goes back too).
+  let followerBase = null;
+  const followerRecord = () => answer?.output?.nextInput?.aircraft?.[FOLLOWER] ?? answer?.input?.aircraft?.[FOLLOWER] ?? null;
+  const followerSnapshot = () => {
+    const rec = followerRecord();
+    const pub = answer?.output?.aircraftResults?.[FOLLOWER]?.result?.profile?.public ?? {};
+    return {
+      mode: rec?.state?.solveMode ?? "height", rollInLocked: rec?.options?.rollInAltitudeLocked === true,
+      trackingTimeSec: Number.isFinite(pub.trackingTimeSec) ? Math.round(pub.trackingTimeSec * 10) / 10 : Number(rec?.values?.trackingTimeSec),
+      rollInAltitudeMslFt: Number.isFinite(pub.resolvedInitialAltitudeMslFt) ? Math.round(pub.resolvedInitialAltitudeMslFt) : Number(rec?.values?.rollInAltitudeMslFt),
+      releaseAltitudeMslFt: Number(rec?.values?.releaseAltitudeMslFt),
+      diveAngleDeg: Number(rec?.values?.diveAngleDeg), diveLocked: rec?.options?.diveAngleLocked === true,
+    };
+  };
+  const nearly = (a, b, tol) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tol;
+  const SIDE_LR = { LEFT: "L", RIGHT: "R" };
+  let timeEdited = false;
+  function renderFollower() {
+    const size = Number(answer?.input?.flightSize ?? 1);
+    followerCard.hidden = size < FOLLOWER;
+    if (size < FOLLOWER) return;
+    const rec = answer?.input?.aircraft?.[FOLLOWER];
+    const ar2 = answer?.output?.aircraftResults?.[FOLLOWER];
+    const f = rec?.formation;
+    setOut("formation2", f ? `${SIDE_LR[f.side] ?? f.side} ${one(Number(f.bearingDeg), 0)}° · ${one(Number(f.distanceNm), 1)} NM` : "-");
+    // The Roll-in side (owner 2026-11-28, "요기보면 아예 입력이 안되는뎅": #2 without a geometry left every pumping field
+    // "-"): #2's own Roll-in direction; else from #2's Attack Heading against the Run-In (its answer, else its input);
+    // else the side of #2's region points nearest its Angle Off.
+    const runIn = Number(answer?.output?.aircraftResults?.[1]?.result?.geometry?.runInHeadingDeg ?? answer?.output?.aircraftResults?.[1]?.result?.resolved?.runInHeadingDeg);
+    const sideOf = (atk) => { if (!Number.isFinite(atk) || !Number.isFinite(runIn)) return null; const dl = ((atk - runIn + 540) % 360) - 180; return Math.abs(dl) < 0.5 ? null : dl > 0 ? "RIGHT" : "LEFT"; };
+    const ao2 = Number(ar2?.result?.resolved?.angleOffDeg ?? rec?.values?.angleOffDeg);
+    const nearRegion = (followerRegion?.points ?? []).filter((p) => p.level !== "bad" && p.rollDirection).sort((a, b) => Math.abs(a.angleOffDeg - ao2) - Math.abs(b.angleOffDeg - ao2))[0];
+    const attack = ar2?.result?.geometry?.direction?.rollDirection
+      ?? sideOf(Number(ar2?.result?.resolved?.attackHeadingDeg ?? ar2?.result?.geometry?.attackHeadingDeg))
+      ?? sideOf(Number(rec?.values?.attackHeadingDeg))
+      ?? (Number.isFinite(ao2) ? nearRegion?.rollDirection : null)
+      ?? null;
+    const attackGuessed = attack && !ar2?.result?.geometry?.direction?.rollDirection;
+    const why2 = ar2?.errors?.[0] ?? ar2?.error ?? ar2?.messages?.[0] ?? null;
+    const pairing = attackPairing(answer?.output?.aircraftResults?.[1]?.result?.geometry?.direction?.rollDirection, attack);
+    setOut("attackSide2", attack ? `${SIDE_LR[attack]} · ${pairing === "ECHELON" ? "Echelon" : pairing === "BRACKET" ? "Bracket" : "-"}${attackGuessed ? " (#2 결과 없음, 입력값 기준)" : ""}` : `- (#2 계산 결과 없음${why2 ? `: ${why2}` : ""})`, attack ? null : "warn");
+    const cross = f && attack ? f.side !== attack : null;
+    setOut("crossover2", cross === null ? "-" : cross ? `필요 (편대 ${SIDE_LR[f.side]} → 공격 ${SIDE_LR[attack]})` : "불필요", cross ? "warn" : cross === false ? "ok" : null);
+    // #2's Offset TAS, else #1's (#2 without an answer).
+    const tas2 = ar2?.result?.resolved?.offsetTasKt ?? answer?.output?.aircraftResults?.[1]?.result?.resolved?.offsetTasKt;
+    pump = cross ? pumpingPath({ formation: f, attackSide: attack, tasKt: tas2, g: Number(pumpG.value) }) : null;
+    setOut("pumpPath", pump?.needed && pump.radiusNm ? `R ${one(pump.radiusNm, 2)} NM · 직선 ${one(pump.legNm, 2)} NM · ${one(pump.timeSec)} s` : "-", pump?.message ? "warn" : null);
+    setOut("pumpEnd", pump?.end ? `${SIDE_LR[pump.end.side]} ${one(pump.end.bearingDeg)}° · ${one(pump.end.distanceNm, 2)} NM` : "-");
+    if (!pumpEdited) pumpStatus.textContent = pump?.message ?? (cross === false ? "포메이션 쪽 = 공격방향: pumping 없이 갑니다." : "");
+    pumpButton.disabled = busy || !pump?.end;
+    const pub2 = ar2?.result?.profile?.public ?? {};
+    setOut("map2b", Number.isFinite(pub2.groundRangeNm) ? one(pub2.groundRangeNm, 2) : "-");
+    setOut("minAlt2", ft(pub2.minAltMslFt));
+    const p2 = ar2?.popup ?? null;
+    const apex2 = p2?.events?.find((e) => e.name === "APEX");
+    setOut("apex2", Number.isFinite(apex2?.altitudeMslFt) ? `${ft(apex2.altitudeMslFt)} ft · ${one(p2.apexKcas, 0)} KCAS` : "-", Number.isFinite(p2?.apexKcas) ? (p2.apexKcas < 300 ? "bad" : p2.apexKcas > 350 ? "warn" : "ok") : null);
+    const sec2 = p2?.holdDownSec;
+    setOut("appPop2", Number.isFinite(sec2) ? `${one(sec2)} s${sec2 < 0 ? " · INVALID" : sec2 < APPROACH_POP_RECOMMENDED_SEC ? " · 경고 (2 s 권장)" : ""}` : "-", approachPopLevel(sec2));
+    const t = releaseFromPredecessorImpactSec(answer?.output, FOLLOWER);
+    setOut("release2", Number.isFinite(t) ? `${t >= 0 ? "+" : ""}${one(t)}${ar2 && ar2.status === "INVALID" ? " · #2 INVALID" : ""}` : "-", ar2?.status === "INVALID" ? "bad" : null);
+    setOut("tof1", one(answer?.output?.flightTiming?.[FOLLOWER]?.predecessorBombTofSec ?? answer?.output?.aircraftResults?.[1]?.result?.profile?.public?.bombTofSec));
+    for (const input of followerInputs) {
+      if (document.activeElement === input) continue;
+      const main = followerMain(input.dataset.designFollower);
+      input.closest(".field").hidden = !main;
+      if (main) { input.value = main.value; input.placeholder = main.placeholder ?? ""; }
+    }
+    for (const b of followerButtons) {
+      const main = followerLockMain(b.dataset.designFollowerLock);
+      b.hidden = !main;
+      const on = pressed(main);
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("active", on);
+      b.textContent = main?.textContent?.trim() || "LOCK";
+      b.disabled = busy;
+    }
+    if (!timeEdited && document.activeElement !== timeTarget) timeTarget.value = Number.isFinite(t) ? t.toFixed(1) : "";
+    timeButton.disabled = busy || !tunePool || !ar2;
+  }
+  let pump = null;
+  let pumpEdited = false;
+  pumpG.addEventListener("input", () => { pumpEdited = false; renderFollower(); });
+  // Pumping 적용: #2's formation becomes the end of the pumping (side, bearing, distance typed into #2's own fields).
+  pumpButton.addEventListener("click", () => run(async () => {
+    const path = pump;
+    if (!path?.end) return;
+    for (const [key, value] of [["side", path.end.side], ["bearingDeg", path.end.bearingDeg.toFixed(1)], ["distanceNm", path.end.distanceNm.toFixed(2)]]) {
+      const main = followerMain(key);
+      if (!main) continue;
+      const answered = nextAnswer();
+      main.value = value;
+      main.dispatchEvent(new Event("input", { bubbles: true }));
+      main.dispatchEvent(new Event("change", { bubbles: true }));
+      await settled(answered);
+    }
+    pumpEdited = true;
+    pumpStatus.textContent = `Pumping ${path.g}G 적용: #2 Formation ${SIDE_LR[path.end.side]} ${path.end.bearingDeg.toFixed(1)}° · ${path.end.distanceNm.toFixed(2)} NM (pumping ${path.timeSec.toFixed(1)} s, IP 전에 끝난다고 봅니다)${path.message ? ` · ${path.message}` : ""}`;
+  }));
+  timeTarget.addEventListener("input", () => { timeEdited = true; });
+  timeButton.addEventListener("click", () => run(async () => {
+    const value = Number(timeTarget.value);
+    if (!Number.isFinite(value)) { timeStatus.textContent = "목표 시간을 숫자로 넣어 주세요 (− = #1 Impact 전)."; return; }
+    let base;
+    try { base = followerTimeBaseline(answer, FOLLOWER); } catch { timeStatus.textContent = "#2의 계산 결과가 있어야 합니다."; return; }
+    const knob = timeKnob.value;
+    if (knob === "rollInAltitude" && altChangeLocked) { timeStatus.textContent = "Roll-in 고도 변경이 LOCK입니다. 고도를 바꿔도 되면 LOCK을 푸세요."; return; }
+    const started = performance.now();
+    timeStatus.textContent = "시간 맞추는 중…";
+    // Setting #2's own fields (the slot's), each waiting for its answer.
+    const setFollower = async (key, text) => {
+      const main = followerMain(key);
+      if (!main) return;
+      const answered = nextAnswer();
+      main.value = text;
+      main.dispatchEvent(new Event("input", { bubbles: true }));
+      main.dispatchEvent(new Event("change", { bubbles: true }));
+      await settled(answered);
+    };
+    const lockOn = async (key) => { const main = followerMain(key); if (main && !pressed(main)) { const answered = nextAnswer(); main.click(); await settled(answered); } };
+    const lockOff = async (key) => { const main = followerMain(key); if (main && pressed(main)) { const answered = nextAnswer(); main.click(); await settled(answered); } };
+    // 0.1.11 baseline: if #2's Tracking Time / Dive are still what the matcher typed, put the user's back first (the
+    // results do not pile up); a value the user typed since is the new baseline.
+    const nowSnap = followerSnapshot();
+    if (followerBase && nearly(nowSnap.trackingTimeSec, followerBase.applied.tt, 0.05) && nearly(nowSnap.diveAngleDeg, followerBase.applied.dive, 0.05)) {
+      const b = followerBase.snapshot;
+      timeStatus.textContent = `입력 기준으로 되돌리는 중… (Tracking ${b.trackingTimeSec} s · Dive ${b.diveAngleDeg}°)`;
+      if (Number.isFinite(b.diveAngleDeg) && !nearly(nowSnap.diveAngleDeg, b.diveAngleDeg, 0.05)) await setFollower("diveAngleDeg", b.diveAngleDeg.toFixed(1));
+      if (b.diveLocked) await lockOn("diveAngleLocked"); else await lockOff("diveAngleLocked");
+      if (b.mode !== "release" && Number.isFinite(b.releaseAltitudeMslFt)) {
+        if (!b.rollInLocked) await lockOff("rollInAltitudeLocked");
+        await setFollower("releaseAltitudeMslFt", String(Math.round(b.releaseAltitudeMslFt)));
+      }
+      if (b.mode === "height") {
+        if (b.rollInLocked) await lockOn("rollInAltitudeLocked"); else await lockOff("rollInAltitudeLocked");
+        await setFollower("rollInAltitudeMslFt", String(b.rollInAltitudeMslFt));
+      } else {
+        if (b.mode === "release" || b.rollInLocked) await lockOn("rollInAltitudeLocked"); else await lockOff("rollInAltitudeLocked");
+        await setFollower("trackingTimeSec", b.trackingTimeSec.toFixed(1));
+      }
+      try { base = followerTimeBaseline(answer, FOLLOWER); } catch { timeStatus.textContent = "#2의 계산 결과가 있어야 합니다."; return; }
+    } else {
+      followerBase = null;
+    }
+    const baseSnap = followerBase?.snapshot ?? followerSnapshot();
+    // 자동 (owner 2026-11-23, 0.1.11): #2's Angle Off / Roll-in position, then #2's Tracking Time → 3 s, Dive at 3 s,
+    // Tracking Time → 2 s, then #1's Angle Off / Dive, then #2's altitude (its LOCK released); the first that fits is
+    // used, else the closest of all.
+    const order = knob === "auto" ? AUTO_ORDER.filter((k) => k !== "rollInAltitude" || !altChangeLocked) : [knob];
+    let r = null;
+    let lastFailure = "";
+    const missed = [];
+    for (const k of order) {
+      timeStatus.textContent = `시간 맞추는 중… (${KNOB_LABEL[k]})`;
+      const res = await tunePool.point(base, { number: FOLLOWER, request: { value, knob: k, trackFromSec: baseSnap.trackingTimeSec } }, "followerTime");
+      if (res && res.status !== "FAILED" && Number.isFinite(res.value) && (!r || Math.abs(res.achieved - value) < Math.abs(r.achieved - value))) r = res;
+      if (res?.status === "FAILED" && res.message) lastFailure = `${KNOB_LABEL[k]}: ${res.message}`;
+      if (res?.status === "OK") break;
+      missed.push(KNOB_LABEL[k]);
+    }
+    if (!r || r.status === "FAILED" || !Number.isFinite(r.value)) { timeStatus.textContent = `실패: ${r?.message ?? (lastFailure || "답이 없습니다")}`; return; }
+    // Type the value into #2's own field, its LOCK on (Roll-in position: Angle Off LOCKed as it is, then the Approach).
+    if (r.knob === "leadAngleOff") {
+      await press(mainLock("attackHeadingDeg"), false);
+      await releaseSolved();
+      await press(mainLock("angleOffDeg"), true);
+      await setField("angleOffDeg", r.value.toFixed(1));
+    } else if (r.knob === "leadDive") {
+      await setField("diveAngleDeg", r.value.toFixed(1));
+      await press(mainLock("diveAngleDeg"), true);
+    } else if (r.knob === "formationDistance" || r.knob === "formationBearing") {
+      await setFollower(r.key, r.knob === "formationDistance" ? r.value.toFixed(2) : r.value.toFixed(1));
+    } else if (r.knob === "angleOffTime") {
+      // TIME #1 on: the Offset Angle / Action Range follow #1's timing (ANGLE #1 and their LOCKs off), Angle Off LOCKed.
+      for (const k of ["sameAngleAsLead", "offsetAngleLocked", "actionRangeLocked", "approachRangeLocked"]) await lockOff(k);
+      await lockOn("sameTimeAsLead");
+      await lockOn("angleOffLocked");
+      await setFollower("angleOffDeg", r.value.toFixed(1));
+    } else if (r.knob === "rollInAltitude") {
+      await setFollower("rollInAltitudeMslFt", String(Math.round(r.value)));
+      await lockOn("rollInAltitudeLocked");
+    } else if (TRACK_KNOBS.has(r.knob)) {
+      // #2's Roll-in Altitude held (LOCK): the Tracking Time entry flies the "release" mode.
+      await lockOn("rollInAltitudeLocked");
+      if (r.knob === "followerDive") {
+        await setFollower("trackingTimeSec", r.trackingTimeSec.toFixed(1));
+        await setFollower("diveAngleDeg", r.value.toFixed(1));
+        await lockOn("diveAngleLocked");
+      } else {
+        await setFollower("trackingTimeSec", r.value.toFixed(1));
+      }
+    } else {
+    await lockOn("angleOffLocked");
+    if (r.key === "angleOffDeg") {
+      await setFollower("angleOffDeg", r.value.toFixed(1));
+    } else if (r.key === "offsetAngleDeg") {
+      // Roll-in position by the Offset Angle: Angle Off held, the Action Range solved.
+      for (const k of ["sameAngleAsLead", "sameTimeAsLead", "actionRangeLocked", "approachRangeLocked"]) await lockOff(k);
+      await setFollower("offsetAngleDeg", r.value.toFixed(1));
+      await lockOn("offsetAngleLocked");
+    } else {
+      // Roll-in position by the Action Range: Angle Off held, the Offset Angle solved.
+      for (const k of ["sameAngleAsLead", "sameTimeAsLead", "offsetAngleLocked", "approachRangeLocked"]) await lockOff(k);
+      await setFollower("actionRangeNm", r.value.toFixed(2));
+      await lockOn("actionRangeLocked");
+    }
+    }
+    timeEdited = false;
+    // 0.1.11: remember the user's baseline while the matcher's Tracking Time / Dive stand on #2.
+    if (TRACK_KNOBS.has(r.knob)) {
+      const after = followerSnapshot();
+      followerBase = { snapshot: baseSnap, applied: { tt: after.trackingTimeSec, dive: after.diveAngleDeg } };
+    }
+    if (r.knob === "rollInAltitude") altOut.textContent = `#2 Roll-in Altitude ${Math.round(r.value).toLocaleString("en-US")} ft (POP-UP 상승)`;
+    const flown = releaseFromPredecessorImpactSec(answer?.output, FOLLOWER);
+    const label = {
+      angleOffTime: `TIME #1 + #2 Angle Off ${r.value.toFixed(1)}°`, formationDistance: `#2 Formation 거리 ${r.value.toFixed(2)} NM`, formationBearing: `#2 Formation 각도 ${r.value.toFixed(1)}°`,
+      angleOff: `#2 Angle Off ${r.value.toFixed(1)}°`, offsetAngle: `#2 Offset Angle ${r.value.toFixed(1)}°`, actionRange: `#2 Action Range ${r.value.toFixed(2)} NM`,
+      leadAngleOff: `#1 Angle Off ${r.value.toFixed(1)}°`, leadDive: `#1 Dive Angle ${r.value.toFixed(1)}°`,
+      trackingTime: `#2 Tracking Time 입력 ${baseSnap.trackingTimeSec} s → 적용 ${r.value.toFixed(1)} s (Roll-in 고도 유지, Release 고도 풀림)`,
+      trackingTimeMin: `#2 Tracking Time 입력 ${baseSnap.trackingTimeSec} s → 적용 ${r.value.toFixed(1)} s (Roll-in 고도 유지)`,
+      followerDive: `#2 Dive 입력 ${baseSnap.diveAngleDeg}° → 적용 ${r.value.toFixed(1)}° · Tracking 입력 ${baseSnap.trackingTimeSec} s → ${r.trackingTimeSec?.toFixed(1)} s`,
+      rollInAltitude: `#2 Roll-in Altitude ${Math.round(r.value).toLocaleString("en-US")} ft (POP-UP 상승으로 도달)${r.pitch ? ` · 요구 피치 ${r.pitch.requiredPitchDeg >= 0 ? "+" : ""}${r.pitch.requiredPitchDeg.toFixed(1)}° (${r.pitch.deltaFt >= 0 ? "+" : ""}${Math.round(r.pitch.deltaFt).toLocaleString("en-US")} ft / ${r.pitch.groundNm.toFixed(1)} NM, ${Math.round(r.pitch.verticalFpm).toLocaleString("en-US")} fpm, Approach 시작 → Roll-in 3초 전, 등속)` : ""}`,
+    }[r.knob] ?? `${r.key} ${r.value}`;
+    timeStatus.textContent = `${label} 입력 → #1 Impact 기준 Release ${Number.isFinite(flown) ? `${flown >= 0 ? "+" : ""}${flown.toFixed(1)}` : "-"} s (목표 ${r.want}) · 계산 ${r.runs}회, ${((performance.now() - started) / 1000).toFixed(1)} s${r.status === "CLOSEST" ? ` · ${r.message}` : ""}${knob === "auto" && missed.length && r.status === "OK" ? ` · 앞 단계(${missed.join(", ")})로는 안 맞음` : ""}`;
+  }));
+
+
+  // #2's Angle Off swept 5–175° (5°) with the whole Flight as the page sends it (popup-follower-v0.1, one POP-UP Flight
+  // solve each), drawn as the step-3 region; #1's step-3 region and flown path in grey under it.
+  let followerJob = 0;
+  let followerTimer = null;
+  const followerSignatureOf = (base) => {
+    const b = structuredClone(base);
+    delete b.edits;
+    const r = b.aircraft?.[FOLLOWER];
+    if (r) { delete r.values?.angleOffDeg; delete r.values?.attackHeadingDeg; if (r.options) { delete r.options.angleOffLocked; delete r.options.attackHeadingLocked; } }
+    return JSON.stringify(b, round);
+  };
+  function scheduleFollowerRegion() {
+    if (!active || !followerPool || isVip() || Number(answer?.input?.flightSize ?? 1) < FOLLOWER) return;
+    let base;
+    try { base = followerTimeBaseline(answer, FOLLOWER); } catch { return; }
+    delete base.edits;
+    const signature = followerSignatureOf(base);
+    if (followerRegion?.signature === signature) return;
+    clearTimeout(followerTimer);
+    followerTimer = setTimeout(() => runFollowerRegion(base, signature), 900);
+  }
+  async function runFollowerRegion(base, signature) {
+    const id = ++followerJob;
+    followerPool.clear();
+    const started = performance.now();
+    const points = [];
+    followerRegion = { signature, points, done: 0, total: ANGLE_OFF_GRID.length, ms: 0 };
+    renderFollowerRegion();
+    let queued = false;
+    await Promise.all(coarseFirst(ANGLE_OFF_GRID).map((ao) => followerPool.point(base, { number: FOLLOWER, angleOffDeg: ao }, "followerRegion").then((point) => {
+      if (id !== followerJob || !point) return;
+      points.push(point);
+      followerRegion.done += 1;
+      if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (id === followerJob) renderFollowerRegion(); }); }
+    })));
+    if (id !== followerJob) return;
+    followerRegion.ms = performance.now() - started;
+    renderFollowerRegion();
+    renderFollower(); // the Roll-in side may come from the region when #2 has no answer
+  }
+  function renderFollowerRegion() {
+    if (followerCard.hidden) return;
+    const ar1 = answer?.output?.aircraftResults?.[1];
+    const ar2 = answer?.output?.aircraftResults?.[FOLLOWER];
+    const g2 = ar2?.result?.geometry;
+    const side = g2?.direction?.rollDirection ?? null;
+    const pts = followerRegion?.points ?? [];
+    const done = followerRegion && followerRegion.done >= followerRegion.total && followerRegion.ms > 0;
+    followerRegionStatus.textContent = isVip() ? "VIP 모드: 가능 범위는 VRP 모드에서 그립니다."
+      : !followerPool ? "-"
+      : !followerRegion ? "#2 가능 영역: 계산 대기"
+      : !done ? `#2 Angle Off 가능 영역 계산 중 ${followerRegion.done} / ${followerRegion.total}`
+      : `#2의 다른 조건은 그대로 두고 Angle Off ${ANGLE_OFF_GRID[0]}–${ANGLE_OFF_GRID.at(-1)}°를 5° 간격으로 계산 · 현재 #2 Roll-in 쪽 · 진한 = Approach-Pop ≥ 2 s, 연한 = 0–2 s · 회색 = #1 가능 영역과 #1 경로 · ${(followerRegion.ms / 1000).toFixed(1)} s · 점에 마우스를 올리면 값`;
+    const summary = regionSummary(pts, side);
+    const g1 = ar1?.result?.geometry;
+    renderRegionTopView(followerSvg, {
+      points: pts, summaries: side ? { [side]: summary } : {}, labels: { ...FOLLOWER_LABELS, pointTail: (p) => `${Number.isFinite(p.holdDownSec) ? ` · Approach-Pop ${p.holdDownSec.toFixed(1)} s` : ""}${Number.isFinite(p.releaseFromLeadImpactSec) ? ` · #1 Impact → #2 Release ${p.releaseFromLeadImpactSec >= 0 ? "+" : ""}${p.releaseFromLeadImpactSec.toFixed(1)} s` : ""}` },
+      maxJoinDeg: 5.01, aircraftLabel: "#2",
+      ghosts: g1 ? [{ label: "#1", points: leadRegionDrawn(), geometry: g1 }] : [],
+      current: g2 ? { geometry: g2, popPoint: ar2.popup?.popPoint ?? null, approachRangeNm: ar2.result.resolved?.approachRangeNm, attackHeadingDeg: g2.attackHeadingDeg } : null,
+      upHeadingDeg: topIpBottom ? Number(ar2?.result?.resolved?.runInHeadingDeg ?? g2?.runInHeadingDeg ?? 0) : 0,
+    });
+    followerSvg.__onView = (box) => pinTopView(followerSvg, box);
+    followerSvg.__viewport?.refresh();
+    ipBottomButton2.setAttribute("aria-pressed", String(topIpBottom));
+    ipBottomButton2.classList.toggle("active", topIpBottom);
+    setOut("regionAo2", span(summary?.possible, "angleOff", deg0) ?? (done ? "없음" : "-"));
+    setOut("regionAtk2", span(summary?.possible, "attackHeading", hdg3) ?? (done ? "없음" : "-"));
+    const times = pts.filter((p) => (p.level === "ok" || p.level === "warn") && (!side || p.rollDirection === side)).map((p) => p.releaseFromLeadImpactSec).filter(Number.isFinite);
+    const sg = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
+    setOut("regionTime2", times.length ? `${sg(Math.min(...times))} ~ ${sg(Math.max(...times))}` : done ? "없음" : "-");
+  }
+
+  // The Top View texts of the #2 region (the #1 region's, popup-design-topview POPUP_LABELS, with #1 in grey).
+  const FOLLOWER_LABELS = Object.freeze({ ok: "App-Pop Time ≥ 2초", warn: "App-Pop Time 0–2초", okDot: "≥ 2초 점", warnDot: "0–2초 점", footer: "회색 = #1 · App-Pop = Approach-Pop · INVALID / App-Pop < 0은 그리지 않음" });
+  // #1's step-3 region on its Roll-in side (drawn in grey under #2's).
+  const leadRegionDrawn = () => {
+    const sd = answer?.output?.aircraftResults?.[1]?.result?.geometry?.direction?.rollDirection ?? null;
+    return (region?.points ?? []).filter((q) => !sd || !q.rollDirection || q.rollDirection === sd);
+  };
+
   offsetUi.onFlightAnswer?.((next) => {
     answer = next;
     const done = waiting;
@@ -665,19 +1099,22 @@ export function mountPopupDesignSteps({ host, offsetUi, rangeTools = null, pool 
     render();
     scheduleSweep();
     scheduleRegion();
+    scheduleFollowerRegion();
+    renderFollowerRegion();
     done.forEach((resolve) => resolve());
   });
   return {
     root,
-    activate() { active = true; answer = offsetUi.flightAnswer?.() ?? answer; render(); scheduleSweep(); scheduleRegion(); },
+    activate() { active = true; answer = offsetUi.flightAnswer?.() ?? answer; render(); scheduleSweep(); scheduleRegion(); scheduleFollowerRegion(); renderFollowerRegion(); },
     // Leaving the Design tab (owner 2026-11-28): the automatic sweeps (Popup Angle, region) stop and an unfinished one
     // is dropped, so it runs again on the next entry. Fine tune, which the user started, finishes.
     deactivate() {
       active = false;
-      clearTimeout(sweepTimer); clearTimeout(regionTimer);
+      clearTimeout(sweepTimer); clearTimeout(regionTimer); clearTimeout(followerTimer);
       if (sweep && !(sweep.ms > 0)) { sweepJob += 1; sweep = null; }
       if (region && !(region.ms > 0)) { regionJob += 1; region = null; }
-      pool?.stop?.(); regionPool?.stop?.();
+      if (followerRegion && !(followerRegion.ms > 0)) { followerJob += 1; followerRegion = null; }
+      pool?.stop?.(); regionPool?.stop?.(); followerPool?.stop?.();
     },
     // Read-only hook for the browser checks.
     state: () => ({ busy, confirmed: { 1: confirmed[1](), 2: confirmed[2](), 3: confirmed[3]() }, sweep: sweep && { done: sweep.done, total: sweep.total, ms: sweep.ms }, region: region && { done: region.done, total: region.total, ms: region.ms, summary: regionSummary(region.points), right: regionSummary(region.points, "RIGHT"), left: regionSummary(region.points, "LEFT") } }),

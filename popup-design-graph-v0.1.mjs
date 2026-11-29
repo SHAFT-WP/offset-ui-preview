@@ -6,7 +6,7 @@
 // cursor (Shift: X only, Alt: Y only), drag pans, double-click resets; on a phone two fingers pinch. Points are solved
 // in Web Workers side by side (in-thread when a Worker cannot start). Nothing is saved.
 import { POPUP_SWEEP_INPUTS, POPUP_SWEEP_OUTPUTS, sweepBaseline, sweepInputValue, sweepModeOf, sweepValues } from "./AG/bombing/popup/popup-dependency-sweep-v0.1.mjs?v=0.1.3";
-import { mountPopupDesignSteps } from "./popup-design-steps-ui-v0.1.mjs?v=0.1.15";
+import { mountPopupDesignSteps } from "./popup-design-steps-ui-v0.1.mjs?v=0.1.16";
 import { OFFSET_ANGLE_GRID, POPUP_ANGLE_GRID, POPUP_DESIGN_LIMITS, designSteps, offsetAngleRange, popupAngleWindow } from "./AG/bombing/popup/popup-design-steps-v0.1.mjs?v=0.1.1";
 
 // 0.1.1 (owner 2026-11-18, the planning procedure): Step by Step above the graph — BDP, Popup Angle window (Offset-Popup
@@ -15,7 +15,9 @@ import { OFFSET_ANGLE_GRID, POPUP_ANGLE_GRID, POPUP_DESIGN_LIMITS, designSteps, 
 // 0.1.2 (owner 2026-11-20, DESIGN-STEPS.md S1): the four planning steps (popup-design-steps-ui-v0.1) on top; the
 // Step by Step box folds inside step 2 as "범위 계산" until S2 replaces it; the graph stays below.
 // 0.1.3 (owner 2026-11-20 follow-up): import tokens only (steps UI 0.1.4, worker 0.1.5, region 0.1.1 both Roll-in sides).
-export const POPUP_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "popup-design-graph-v0.1", version: "0.1.13" });
+export const POPUP_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "popup-design-graph-v0.1", version: "0.1.14" });
+// 0.1.14 (owner 2026-11-29): steps UI 0.1.16 (step 5 #2 설정); worker 0.1.4 and the in-thread pool answer "followerTime"
+// and "followerRegion" (popup-follower-v0.1); the steps get their own followerPool for the #2 Top View.
 // 0.1.13 (owner 2026-11-28, "디자이너 빠져나가면 계산 중지"): pool.stop() — leaving the Design tab stops the graph, the
 // Step by Step sweeps and the step cards' automatic sweeps; an unfinished graph is drawn again on the next entry.
 // 0.1.6: mounts steps UI 0.1.7 (IP Bottom in the zoom row).
@@ -23,9 +25,10 @@ export const POPUP_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "popup-design-graph-v
 // 0.1.5 (owner 2026-11-22): mounts steps UI 0.1.6 (step-2 range Approach-Pop 2 s .. Apex 300; Top View one side).
 // 0.1.4 (owner 2026-11-22): mounts steps UI 0.1.5 (Top View IP Bottom button, default on).
 
-const WORKER_URL = new URL("./AG/bombing/popup/popup-dependency-worker-v0.1.mjs?v=0.1.7", import.meta.url);
+const WORKER_URL = new URL("./AG/bombing/popup/popup-dependency-worker-v0.1.mjs?v=0.1.8", import.meta.url);
 const FINE_TUNE_URL = new URL("./AG/bombing/popup/popup-fine-tune-v0.1.mjs?v=0.1.1", import.meta.url);
 const REGION_URL = new URL("./AG/bombing/popup/popup-offset-region-v0.1.mjs?v=0.1.3", import.meta.url);
+const FOLLOWER_URL = new URL("./AG/bombing/popup/popup-follower-v0.1.mjs?v=0.1.0", import.meta.url);
 const SWEEP_URL = new URL("./AG/bombing/popup/popup-dependency-sweep-v0.1.mjs?v=0.1.3", import.meta.url);
 const COLORS = ["#2a78d6", "#e34948", "#1baf7a", "#eb6834", "#8e5bd6"];
 const MAX_CONDITIONS = 5;
@@ -103,7 +106,10 @@ function createPool() {
       // 0.1.10: a point that throws in-thread is a FAILED point (as a Worker's), so the pool goes on; before, the
       // promise rejected, "thread" stayed busy and every later point of the page waited forever.
       setTimeout(() => (job.kind === "region" ? import(REGION_URL.href).then((m) => m.regionTask(job.base, job.assignments))
-        : job.kind === "fineTune" ? import(FINE_TUNE_URL.href).then((m) => m.fineTune(job.base, job.assignments)) : inThread.then((m) => m.sweepPoint(job.base, job.assignments)))
+        : job.kind === "fineTune" ? import(FINE_TUNE_URL.href).then((m) => m.fineTune(job.base, job.assignments))
+          : job.kind === "followerTime" ? import(FOLLOWER_URL.href).then((m) => m.solvePopupFollowerReleaseTime(job.base, job.assignments.number, job.assignments.request))
+            : job.kind === "followerRegion" ? import(FOLLOWER_URL.href).then((m) => m.popupFollowerRegionPoint(job.base, job.assignments.number, job.assignments.angleOffDeg))
+              : inThread.then((m) => m.sweepPoint(job.base, job.assignments)))
         .catch((error) => ({ status: "FAILED", messages: [error?.message ?? String(error)], y: {} }))
         .then((point) => { busy.delete("thread"); job.resolve(point); pump(); }), 0);
       return;
@@ -187,7 +193,7 @@ export function mountPopupDesignGraph({ host, offsetUi }) {
     el("p", { class: "flight-draft-note", text: "휠: 확대·축소 (Shift+휠 X만, Alt+휠 Y만) · 드래그: 이동 · 더블클릭: 원래대로 · 휴대폰: 두 손가락으로 확대·이동. #1을 현재 화면 조건으로 계산합니다: Offset Angle과 Popup Angle은 현재 값으로 고정(AUTO 조정 없음), VALID가 아니어도 그립니다. 실선 VALID · 점선 WARNING · 흐린 점선 INVALID · 검은 점 = 현재 값." }),
   );
 
-  const wizard = mountPopupDesignSteps({ host, offsetUi, rangeTools: stepsBox, pool: createPool(), regionPool: createPool(), tunePool: createPool() });
+  const wizard = mountPopupDesignSteps({ host, offsetUi, rangeTools: stepsBox, pool: createPool(), regionPool: createPool(), tunePool: createPool(), followerPool: createPool() });
   let answer = null;
   let base = null;
   let mode = "time";
