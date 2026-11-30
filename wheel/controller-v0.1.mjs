@@ -53,6 +53,8 @@ const sameValue = (a, b) => (isNumber(a) && isNumber(b) ? Math.abs(a - b) <= 1e-
 
 let lead = wheelAttackFlightDefaultLead();
 let lastEntry = null;
+// The Design tab (wheel-design-v0.1, owner 2026-11-30) reads #1's answer through wheelIndexUi.onLead.
+const leadListeners = new Set();
 // The Flight: its size, the followers' (empty) records and the places on the Wheel the BE gave.
 let flightSize = 1;
 const followers = {};
@@ -420,6 +422,7 @@ function renderLead(entry) {
   renderDed(entry?.ded ?? null);
   refreshBdpViews();
   syncDedPngButtons();
+  leadListeners.forEach((listener) => listener(lastEntry));
 }
 
 // ---- BDP views (centre BDP tab) -------------------------------------------------------------------------------------
@@ -717,5 +720,12 @@ export const wheelIndexUi = Object.freeze({
   showBdpViews(numbers) {
     bdpViewsShown = numbers.includes(1);
     refreshBdpViews();
+  },
+  // Design tab (owner 2026-11-30): #1's last answer and typed values, read only.
+  leadEntry: () => lastEntry,
+  leadValues: () => ({ ...lead.values }),
+  onLead(listener) {
+    leadListeners.add(listener);
+    return () => leadListeners.delete(listener);
   },
 });
