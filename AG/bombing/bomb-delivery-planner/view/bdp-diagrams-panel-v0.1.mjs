@@ -3,7 +3,7 @@ import { BDP_TOP_VIEW_V0_2, bdpTopViewTitle, renderBdpTopView } from "./bdp-top-
 import { installSvgViewControls, svgViewControlsMarkup } from "../../../../common/diagram/svg-view-controls-v0.1.mjs?v=0.1.0";
 import { installSvgLegend } from "../../../../common/diagram/svg-legend-v0.1.mjs?v=0.1.1";
 import { BDP_FLIGHT_PATH_V0_1, buildBdpFlightPath } from "./bdp-flight-path-v0.1.mjs?v=0.1.6";
-import { BDP_3D_VIEW_V0_1, bdp3dDefaultOrbit, bdp3dGestureInit, bdp3dGestureStep, renderBdp3dView, zoomAbout } from "./bdp-3d-view-v0.1.mjs?v=0.1.26";
+import { BDP_3D_VIEW_V0_1, bdp3dDefaultOrbit, bdp3dGestureInit, bdp3dGestureStep, renderBdp3dView, zoomAbout } from "./bdp-3d-view-v0.1.mjs?v=0.1.27";
 import { BDP_HUD_VIEW_V0_1, hudLookIsForward, renderBdpHudView, stepHudLook } from "./bdp-hud-view-v0.1.mjs?v=0.1.18";
 import { bdpViewTitle } from "./bdp-view-style-v0.1.mjs";
 
@@ -99,7 +99,11 @@ export const BDP_DIAGRAMS_PANEL_V0_1 = Object.freeze({
   // back to the HUD; `Pan` and `Return` speeds ½× / 1× / 1.5× of 60°/s (default 1×) for the PAD LOCK turn toward TGT / WM
   // and for the way back to the HUD on release (was an immediate return), the same Return for the double-click (HUD
   // 0.1.18). A press on the way back turns from where the view is. View state only; no solve.
-  version: "0.17.0",
+  // 0.18.0 (owner 2026-11-30): `Show aircraft` is #1–#4 toggle buttons (and All) instead of one choice, in the 3D Profile and the
+  // same group in the HUD View: one selection per panel for both. The 3D draws every chosen aircraft's approach by leg from its IP
+  // (3D 0.1.27); the HUD draws the chosen others in its Flight; `bdpFlightSelection(container)` gives the host the chosen numbers
+  // (null: all) and a `bdp-fleet-select` event says when they change (the Offset HUD play bar spans them).
+  version: "0.18.0",
   views: Object.freeze([BDP_TOP_VIEW_V0_2.id, BDP_PROFILE_VIEW_V0_2.id, BDP_3D_VIEW_V0_1.id, BDP_HUD_VIEW_V0_1.id]),
 });
 
@@ -153,6 +157,8 @@ const HUD_AIRCRAFT_SCALES = Object.freeze([1, 2, 5, 10]);
 const HUD_GAZE_SPEEDS = Object.freeze([0.5, 1, 1.5]);
 const gazeSpeedOptions = () => HUD_GAZE_SPEEDS.map((k) => `<option value="${k}"${k === 1 ? " selected" : ""}>${k === 0.5 ? "½" : k}× · ${Math.round(k * BDP_FLIGHT_PATH_V0_1.padlockRateDegSec)}°/s</option>`).join("");
 const CONTROL_STYLE = "min-height:32px;padding:4px 6px;font-size:12px;border-radius:9px";
+// Show aircraft (0.18.0): the group is filled with All / #1–#4 toggles from the host's aircraft (syncFleetControls).
+const fleetGroupMarkup = (kind) => `<span class="diagram-control-label" data-bdp-fleet-label="${kind}" hidden style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">Show aircraft<span role="group" aria-label="${kind === "hud" ? "HUD" : "3D"} aircraft selection" data-bdp-fleet-group="${kind}" style="display:inline-flex;gap:4px;flex-wrap:wrap"></span></span>`;
 
 // 3D Profile and HUD View panels (0.8.0). The HUD inputs are only the HUD's own (BDP values are not repeated).
 function flightViewsMarkup({ aircraftNumber, threeDTitle, hudTitle, hudTimeMarkup, threeDTimeMarkup }) {
@@ -175,7 +181,7 @@ function flightViewsMarkup({ aircraftNumber, threeDTitle, hudTitle, hudTimeMarku
   const threeD = `<details class="input-panel bdp-diagram" open data-bdp-diagram="3d"><summary>${t3}${viewTools("3d")}</summary>`
     + `<div class="bdp-flight-layout" style="--bdp-aspect:${w3}/${h3}">`
     + `<div class="diagram-actions bdp-flight-menus"><div class="diagram-action-row" data-bdp-3d-controls>`
-    + `<label data-bdp-fleet-label hidden>Show aircraft <select data-bdp-3d="fleet" aria-label="3D aircraft selection" style="${CONTROL_STYLE};width:auto"><option value="all">All</option></select></label><span data-bdp-fleet-status role="status"></span>`
+    + `${fleetGroupMarkup("3d")}<span data-bdp-fleet-status role="status"></span>`
     + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Aircraft <select data-bdp-3d="aircraft-scale" style="${CONTROL_STYLE};width:auto" aria-label="Aircraft size (times actual)" title="Aircraft size relative to the real F-16. Auto sizes it to the flight path."><option value="auto" selected>Auto</option>${aircraftScales}</select></label>`
     + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Bank line <select data-bdp-3d="bank-line" style="${CONTROL_STYLE};width:auto" aria-label="Bank line length (the wing line every 1 s)" title="The wing line drawn every 1 s along the path; its tilt is the bank."><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25" selected>0.25×</option><option value="0.2">0.2×</option><option value="0">Off</option></select></label>`
     + `<span class="diagram-control-label">Drag: turn · Hold 0.5 s, then drag: pan · Pinch / wheel: zoom · Double-click: centre on it</span></div></div>`
@@ -188,6 +194,7 @@ function flightViewsMarkup({ aircraftNumber, threeDTitle, hudTitle, hudTimeMarku
     + `<div class="diagram-actions bdp-flight-menus bdp-hud-controls" data-bdp-hud-controls>`
     + `<div class="diagram-action-row" role="tablist" aria-label="HUD observer"><button class="capture-button" type="button" role="tab" data-hud-observer="you" aria-selected="true">You</button><button class="capture-button" type="button" role="tab" data-hud-observer="wingman" aria-selected="false" disabled>Wingman</button><label data-hud-pair-label hidden>Wingman <select data-hud-pair aria-label="Wingman aircraft" style="${CONTROL_STYLE};width:auto"></select></label><span data-hud-availability role="status"></span></div>`
     + `<div class="diagram-action-row">`
+    + fleetGroupMarkup("hud")
     + `<span class="diagram-control-label">HUD</span><input type="number" data-bdp-hud="size" min="4" max="40" step="1" value="${d.hudSizeDeg}" inputmode="numeric" style="${CONTROL_STYLE};width:4.2em" aria-label="HUD size (degrees, square)"><span class="diagram-control-label">°</span>`
     + `<span class="diagram-control-label">FOV</span><select data-bdp-hud="fov" style="${CONTROL_STYLE};width:auto" aria-label="Screen vertical field of view">${fov}</select>`
     + `<button class="capture-button view-toggle" type="button" data-bdp-hud="aoa" aria-pressed="${d.aoa}">AOA: ${d.aoa ? "On" : "Off"}</button>`
@@ -449,7 +456,7 @@ const flightStates = new WeakMap();
 function flightState(container) {
   let state = flightStates.get(container);
   if (!state) {
-    state = { hudContext: null, fleetChoice: "all", observer: "you", pair: null, lockTarget: null, lockOwner: null, path: null, timeSec: null, orbit: null, zoom3d: 1, aircraftScale: null, bankLineScale: BANK_LINE_DEFAULT, pan3d: { x: 0, y: 0 }, panHint: false, resetGesture: null, hudZoom: 1, progressDeg: 0, holding: false, frame: 0, lastFrame: null,
+    state = { hudContext: null, fleetPick: null, observer: "you", pair: null, lockTarget: null, lockOwner: null, path: null, timeSec: null, orbit: null, zoom3d: 1, aircraftScale: null, bankLineScale: BANK_LINE_DEFAULT, pan3d: { x: 0, y: 0 }, panHint: false, resetGesture: null, hudZoom: 1, progressDeg: 0, holding: false, frame: 0, lastFrame: null,
       // The HUD gaze (0.17.0): the look from the HUD centre; locked on the PAD LOCK target; returning to the HUD.
       look: { yawDeg: 0, pitchDeg: 0 }, locked: false, returning: false, gazeLook: null, mouseLook: false, lookDrag: null };
     flightStates.set(container, state);
@@ -504,6 +511,32 @@ function showFlightViewError(container, kind, error) {
   note.textContent = `${kind.toUpperCase()} view unavailable: ${error?.message ?? 'Render error'}`;
   panel.querySelector('svg')?.replaceChildren();
 }
+// Show aircraft (0.18.0): the numbers chosen among the host's aircraft; no pick (or every aircraft picked) is All, so an aircraft
+// that joins the Flight joins the view. Never empty: a pick that matches nothing falls back to All.
+function fleetSelection(state, entries) {
+  const numbers = entries.map(a => a.number);
+  const pick = Array.isArray(state.fleetPick) ? state.fleetPick.filter(n => numbers.includes(n)) : null;
+  if (!pick?.length || pick.length === numbers.length) { state.fleetPick = null; return numbers; }
+  state.fleetPick = pick;
+  return pick;
+}
+function syncFleetControls(container, entries, selected) {
+  const key = `${entries.map(a => a.number).join(',')}|${selected.join(',')}`;
+  for (const group of container.querySelectorAll('[data-bdp-fleet-group]')) {
+    if (group.dataset.fleetKey !== key) {
+      const all = selected.length === entries.length;
+      group.innerHTML = `<button class="capture-button view-toggle" type="button" data-bdp-fleet-aircraft="all" aria-pressed="${all}" style="${CONTROL_STYLE}">All</button>`
+        + entries.map(a => `<button class="capture-button view-toggle" type="button" data-bdp-fleet-aircraft="${a.number}" aria-pressed="${selected.includes(a.number)}" style="${CONTROL_STYLE}">#${a.number}</button>`).join('');
+      group.dataset.fleetKey = key;
+    }
+    setHidden(group.closest('[data-bdp-fleet-label]'), !entries.length);
+  }
+}
+// The numbers chosen in the panel's Show aircraft (null: all of them), for a host that follows them.
+export function bdpFlightSelection(container) {
+  const pick = flightStates.get(container)?.fleetPick;
+  return Array.isArray(pick) && pick.length ? [...pick] : null;
+}
 function draw3d(container, scope) {
   try { draw3dFrame(container, scope); container.querySelector('[data-bdp-diagram="3d"] [data-view-error]')?.remove(); }
   catch (error) { showFlightViewError(container, '3d', error); }
@@ -513,15 +546,9 @@ function draw3dFrame(container, scope) {
   const state = flightState(container);
   if (!svg || !state.path) return;
   const context = state.hudContext, entries = context?.aircraft ?? [];
-  const select = container.querySelector('[data-bdp-3d="fleet"]');
-  if (state.fleetChoice !== "all" && !entries.some(a => String(a.number) === state.fleetChoice)) state.fleetChoice = "all";
-  if (select) {
-    const key = entries.map(a => a.number).join(',');
-    if (select.dataset.options !== key) { select.innerHTML = '<option value="all">All</option>' + entries.map(a => `<option value="${a.number}">#${a.number}</option>`).join(''); select.dataset.options = key; }
-    setValue(select, state.fleetChoice);
-    setHidden(container.querySelector('[data-bdp-fleet-label]'), !entries.length);
-  }
-  const fleet = entries.filter(a => state.fleetChoice === "all" || String(a.number) === state.fleetChoice);
+  const selected = fleetSelection(state, entries);
+  syncFleetControls(container, entries, selected);
+  const fleet = entries.filter(a => selected.includes(a.number));
   const path = fleet.find(a => a.number === context.you)?.path ?? fleet[0]?.path ?? state.path;
   state.viewPath = path;
   const clock = fleet.length ? context.threeDClockSec ?? context.clockSec : state.timeSec;
@@ -533,7 +560,7 @@ function draw3dFrame(container, scope) {
   const rendered = state.progressive && !fleet.length ? viewCache.draw(svg, path, JSON.stringify(options), draw) : draw();
   state.rendered3d = rendered;
   setData(svg, 'focus', state.focus3d ? state.focus3d.label : '');
-  setData(svg, 'aircraftSelection', state.fleetChoice);
+  setData(svg, 'aircraftSelection', state.fleetPick ? state.fleetPick.join(',') : 'all');
   setData(svg, 'timeSec', String(clock ?? ''));
   setData(svg, 'orbit', `${Math.round(rendered.orbit.azimuthDeg)}/${Math.round(rendered.orbit.elevationDeg)}`);
   setData(svg, 'zoom', String(Math.round(rendered.zoom * 100)));
@@ -576,12 +603,16 @@ function hudFrame(container) {
     setValue(select, String(state.pair));
     setHidden(container.querySelector('[data-hud-pair-label]'), others.length < 2);
   }
+  // 0.18.0: the aircraft chosen in Show aircraft (the 3D Profile's choice) are the ones drawn, and the ones that may warn.
+  const selected = fleetSelection(state, entries);
+  syncFleetControls(container, entries, selected);
   const note = container.querySelector('[data-hud-availability]');
-  setText(note, [observer?.warning, other?.warning, held && pose ? `#${observer.number} held at its end` : '', !pose ? observer?.unavailableReason ?? 'No current flight path' : !wm ? 'No available wingman' : !otherPose ? `Wingman: ${other?.unavailableReason ?? 'Outside flight window'}` : ''].filter(Boolean).join(' · '));
+  setText(note, [observer?.warning, selected.includes(other?.number) ? other?.warning : '', held && pose ? `#${observer.number} held at its end` : '', !pose ? observer?.unavailableReason ?? 'No current flight path' : !wm ? 'No available wingman' : !otherPose ? `Wingman: ${other?.unavailableReason ?? 'Outside flight window'}` : ''].filter(Boolean).join(' · '));
   // The HUD's Flight (owner 2026-11-03): every other aircraft with a place at this time, and its path for its bomb.
-  const fleet = entries.filter(a => a !== observer).map(a => ({ number: a.number, state: a.at(time) ?? null, path: a.path ?? null })).filter(a => a.state || a.path);
+  // 0.18.0: only the chosen aircraft are drawn; the wingman too, so PAD LOCK WM follows it.
+  const fleet = entries.filter(a => a !== observer && selected.includes(a.number)).map(a => ({ number: a.number, state: a.at(time) ?? null, path: a.path ?? null })).filter(a => a.state || a.path);
   return { path: observer?.path, state: pose, unavailable: !pose, number: observer?.number, timeSec: time,
-    gridStepFt: context.gridStepFt, otherAircraft: otherPose ? { number: other.number, state: otherPose } : null, fleet };
+    gridStepFt: context.gridStepFt, otherAircraft: otherPose && selected.includes(other.number) ? { number: other.number, state: otherPose } : null, fleet };
 }
 function drawHud(container, scope) {
   hudContainers.set(container, scope);
@@ -615,6 +646,7 @@ function drawHudFrame(container, scope) {
   state.progressDeg = rendered.progressDeg;
   state.gazeLook = rendered.gazeLook ?? null;
   if (rendered.look) state.look = rendered.look;
+  setData(svg, 'fleet', (frame.fleet ?? []).map(a => a.number).join(','));
   setData(svg, 'look', `${rendered.look ? rendered.look.yawDeg.toFixed(1) : 0}/${rendered.look ? rendered.look.pitchDeg.toFixed(1) : 0}`);
   setData(svg, 'fovDeg', rendered.fovDeg.toFixed(2));
   setData(svg, 'zoom', String(Math.round((state.hudZoom || 1) * 100)));
@@ -663,7 +695,24 @@ function installFlightControls(container, scope) {
   if (container.dataset.bdpFlightReady) return;
   container.dataset.bdpFlightReady = "true";
   const state = flightState(container);
-  container.querySelector('[data-bdp-3d="fleet"]')?.addEventListener('change', event => { state.fleetChoice = event.target.value; draw3d(container, scope); });
+  // Show aircraft (0.18.0): toggles, at least one stays chosen; the 3D Profile and the HUD View share the choice.
+  container.addEventListener('click', event => {
+    const button = event.target.closest?.('[data-bdp-fleet-aircraft]');
+    if (!button || !container.contains(button)) return;
+    const numbers = (state.hudContext?.aircraft ?? []).map(a => a.number);
+    const value = button.dataset.bdpFleetAircraft;
+    let pick = Array.isArray(state.fleetPick) ? state.fleetPick.filter(n => numbers.includes(n)) : numbers;
+    if (value === 'all') pick = numbers;
+    else {
+      const n = Number(value);
+      pick = pick.includes(n) ? pick.filter(x => x !== n) : [...pick, n].sort((a, b) => a - b);
+      if (!pick.length) return;
+    }
+    state.fleetPick = pick.length === numbers.length ? null : pick;
+    draw3d(container, scope);
+    drawHud(container, scope);
+    container.dispatchEvent(new CustomEvent('bdp-fleet-select', { bubbles: true, detail: { selection: bdpFlightSelection(container) } }));
+  });
   const svg3d = container.querySelector('[data-bdp-diagram="3d"] svg.bdp-3d-svg');
   // 3D gestures (0.10.0, owner addendum 2026-10-18 §4–§6; bdp3dGestureStep): drag turns about the fixed scene centre;
   // a 0.5 s hold within 8 CSS px, then drag, pans ("PAN" shows); two pointers only zoom about their starting midpoint;

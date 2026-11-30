@@ -70,7 +70,10 @@ export const BDP_3D_VIEW_V0_1 = Object.freeze({
   // Roll-in is drawn by leg, each its own colour and legend line: IP → Offset ("ingress"), the Offset Turn ("turn"), the
   // Approach, and on POP-UP the Pop-up (pull-up and climb); the Offset Point (start of the Offset Turn) and the Pop Point
   // are marked like the Roll-in Point. A host approach without leg names draws as before (one Approach line).
-  version: "0.1.26",
+  // 0.1.27 (owner 2026-11-30, "표시하기로 한 기체들은 모두 IP부터 그리도록"): every other aircraft shown draws its approach by leg
+  // from its IP too, in the leg colours of the reference aircraft (it was one dashed line in its own colour); a halo in the
+  // aircraft's colour under it names whose line it is. Aircraft without an approach are still named in the host's status.
+  version: "0.1.27",
   bombScaleFactor: 2,
   cockpitMinUnits: Object.freeze({ aircraft: 56, bomb: 18 }),
   canvas: Object.freeze({ width: 900, height: 560 }),
@@ -756,7 +759,17 @@ export function renderBdp3dView(svg, path, options = {}) {
   // Companion paths and targets share the same world frame, camera and clock as the reference path.
   for (const item of extraAircraft) {
     const color = fleetColor(item.number), other = item.path;
-    if (other.approach?.length >= 2) add(polyline(other.approach.map(P), { stroke: color, 'stroke-width': 1.8, 'stroke-dasharray': '5 3', 'data-3d-role': 'fleet-approach', 'data-aircraft-number': item.number }));
+    if (other.approach?.length >= 2) {
+      // 0.1.27: by leg from its IP like the reference aircraft; the halo in its colour tells which aircraft it is.
+      const legs = [];
+      other.approach.forEach((s, i) => {
+        const phase = BDP_3D_VIEW_V0_1.phaseColors[s.phase] && s.phase !== "roll-in" ? s.phase : "approach";
+        if (!legs.length || legs.at(-1).phase !== phase) legs.push({ phase, points: i > 0 ? [other.approach[i - 1]] : [] });
+        legs.at(-1).points.push(s);
+      });
+      add(polyline(other.approach.map(P), { stroke: color, 'stroke-width': 6, 'stroke-opacity': 0.3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'data-3d-role': 'fleet-approach-halo', 'data-aircraft-number': item.number }));
+      for (const leg of legs) if (leg.points.length >= 2) add(polyline(leg.points.map(P), { stroke: BDP_3D_VIEW_V0_1.phaseColors[leg.phase], 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'data-3d-role': 'fleet-approach', 'data-leg': leg.phase, 'data-aircraft-number': item.number }));
+    }
     add(polyline(other.samples.map(P), { stroke: color, 'stroke-width': 2.3, 'data-3d-role': 'fleet-path', 'data-aircraft-number': item.number }));
     if (other.bomb?.length >= 2) add(polyline(other.bomb.map(P), { stroke: color, 'stroke-width': 1.8, 'stroke-dasharray': '2 3', 'stroke-linecap': 'round', 'data-3d-role': 'fleet-bomb', 'data-aircraft-number': item.number }));
     const target = at(P(other.target));

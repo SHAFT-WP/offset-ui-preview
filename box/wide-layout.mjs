@@ -4,7 +4,7 @@
 // Offset FE layout).
 // Speed conversions under every kcas / Mach speed input (owner 2026-11-24), shared by all BE pages.
 import "../shared/speed-readout-v0.1.mjs?v=0.1.0";
-import { boxIndexUi } from "./controller-v0.1.mjs?v=30eeda8df0d5";
+import { boxIndexUi } from "./controller-v0.1.mjs?v=e76cb58c44e6";
 import { mountWideWorkspace } from "../shared/wide-workspace-v0.1.mjs?v=0.1.3";
 
 const app = document.getElementById("box-calculator");
