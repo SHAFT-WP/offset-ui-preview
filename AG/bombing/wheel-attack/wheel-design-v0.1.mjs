@@ -28,7 +28,7 @@ import {
   turnRateDegSecFromTasAndBank,
 } from "../../../common/maneuvers/turn-performance/turn-performance-v0.1.mjs";
 
-export const WHEEL_DESIGN_V0_1 = Object.freeze({ id: "wheel-design-v0.1", version: "0.1.0", status: "Work / Not Official" });
+export const WHEEL_DESIGN_V0_1 = Object.freeze({ id: "wheel-design-v0.1", version: "0.1.1", status: "Work / Not Official" });
 
 export const WHEEL_DESIGN_LIMITS = Object.freeze({
   // Level Turn: the Wheel / Orbit performance evaluator's evaluated limits (wheel-orbit-performance-validity-v0.1).
@@ -44,6 +44,8 @@ export const WHEEL_DESIGN_LIMITS = Object.freeze({
   joinBeforeRollInMaxDeg: 180,
   legSteps: 400,
   boundaryToleranceNm: 0.005,
+  // The BDP 3D / HUD path without an entry path: this much of the Wheel before the Roll-in Point (owner 2026-12-01).
+  wheelApproachDeg: 180,
 });
 
 const D = Math.PI / 180;
@@ -257,13 +259,107 @@ function pathOf(f, d, r1, c, approachNm) {
   return { points: pts, turnStart: c.S };
 }
 
+// ---- 3. The flown path before the Roll-in Point, for the BDP 3D Profile / HUD (owner 2026-12-01) -----------------------
+// "hud나 3d에 비행기 경로가 나타났으면 좋겠는데": the entry path (or, without one, the Wheel itself) as the BDP flight
+// path's `approach` (bdp-flight-path-v0.1.1): every 0.1 s up to the Roll-in Point, t in s (≤ 0, from the Roll-in
+// Point), x / y in ft (origin on the ground under the Roll-in Point, y = the Roll-in Start heading, x = its right),
+// heading relative to it (right +), bank right wing down +, G; level at the Roll-in altitude and at the Wheel TAS.
+// The turns start and end at full bank (no onset, as in §2). One phase ("approach") so the shared 3D legend stays true.
+
+const APPROACH_SAMPLE_SEC = 0.1;
+const KT_TO_NM_PER_SEC = 1 / 3600;
+
+// Segments in the canonical frame: { kind: "line", from, headingDeg, lengthNm } or
+// { kind: "arc", centre, radiusNm, fromDeg, toDeg, right, loadFactorG, bankDeg }; `key` names the start of a leg.
+function segmentState(seg, sNm) {
+  if (seg.kind === "line") {
+    const u = vec(seg.headingDeg);
+    return { p: [seg.from[0] + u[0] * sNm, seg.from[1] + u[1] * sNm], headingDeg: seg.headingDeg, bankDeg: 0, loadFactor: 1 };
+  }
+  const turned = (sNm / seg.radiusNm) / D;
+  const h = seg.right ? seg.fromDeg + turned : seg.fromDeg - turned;
+  const n = rightNormal(h);
+  const p = seg.right ? [seg.centre[0] - seg.radiusNm * n[0], seg.centre[1] - seg.radiusNm * n[1]] : [seg.centre[0] + seg.radiusNm * n[0], seg.centre[1] + seg.radiusNm * n[1]];
+  return { p, headingDeg: h, bankDeg: seg.right ? seg.bankDeg : -seg.bankDeg, loadFactor: seg.loadFactorG };
+}
+const segmentLength = (seg) => (seg.kind === "line" ? seg.lengthNm : seg.radiusNm * (seg.right ? md(seg.toDeg - seg.fromDeg) : md(seg.fromDeg - seg.toDeg)) * D);
+
+function turnArc(f, centre, radiusNm, fromDeg, toDeg, right, key) {
+  const bankDeg = bankAngleDegFromTasAndRadius(f.tasKt, radiusNm);
+  return { kind: "arc", centre, radiusNm, fromDeg, toDeg, right, bankDeg, loadFactorG: loadFactorFromBankAngle(bankDeg), key };
+}
+
+function approachOf(f, segments, keyLabels) {
+  const lengths = segments.map(segmentLength);
+  const totalNm = lengths.reduce((a, b) => a + b, 0);
+  const nmPerSec = f.tasKt * KT_TO_NM_PER_SEC;
+  const totalSec = totalNm / nmPerSec;
+  const fwd = vec(f.hP);
+  const right = rightNormal(f.hP);
+  const toBdp = (state, t) => {
+    const dx = state.p[0] - f.p[0];
+    const dy = state.p[1] - f.p[1];
+    let headingDeg = state.headingDeg - f.hP;
+    headingDeg -= 360 * Math.round(headingDeg / 360);
+    return {
+      t,
+      x: f.sign * (dx * right[0] + dy * right[1]) * FT_PER_NM,
+      y: (dx * fwd[0] + dy * fwd[1]) * FT_PER_NM,
+      headingDeg: f.sign * headingDeg,
+      bankDeg: f.sign * state.bankDeg,
+      loadFactor: state.loadFactor,
+      phase: "approach",
+    };
+  };
+  const at = (sNm) => {
+    let rest = sNm;
+    for (let i = 0; i < segments.length; i += 1) {
+      if (rest <= lengths[i] || i === segments.length - 1) return segmentState(segments[i], Math.min(rest, lengths[i]));
+      rest -= lengths[i];
+    }
+    return null;
+  };
+  const samples = [];
+  const count = Math.floor(totalSec / APPROACH_SAMPLE_SEC + 1e-9);
+  for (let k = count; k >= 1; k -= 1) {
+    const t = -k * APPROACH_SAMPLE_SEC;
+    samples.push(toBdp(at(totalNm + t * nmPerSec), t));
+  }
+  if (!(samples.length && samples[0].t <= -totalSec + 1e-9)) samples.unshift(toBdp(at(0), -totalSec));
+  // Key points under the 3D / HUD play bars: where each named leg starts (s from the Roll-in Point).
+  const keyPoints = [];
+  let s = 0;
+  segments.forEach((seg, i) => {
+    // A leg that starts within 1 s of the Roll-in Point gets no mark (it would sit on the Roll-in's).
+    if (seg.key && keyLabels[seg.key] && totalNm - s > nmPerSec) keyPoints.push({ key: seg.key, label: keyLabels[seg.key], t: (s - totalNm) / nmPerSec });
+    s += lengths[i];
+  });
+  return { startSec: -totalSec, samples, keyPoints };
+}
+
+// The Wheel itself before the Roll-in Point: `arcDeg` of the Roll-in circle (the default and the fallback).
+function wheelApproach(f, arcDeg) {
+  const fromDeg = md(f.hP - arcDeg);
+  return approachOf(f, [turnArc(f, [0, 0], f.R, fromDeg, f.hP, true, "wheel")], { wheel: "Wheel" });
+}
+
+function entryApproach(f, d, r1, c, approachNm) {
+  const segments = [{ kind: "line", from: [d, approachNm], headingDeg: 180, lengthNm: approachNm, key: "inbound" }];
+  const { centre } = firstTurnEnd(d, c.thetaDeg, r1);
+  if (centre) segments.push(turnArc(f, centre, r1, 180, c.h0, c.thetaDeg < 0, "abeam"));
+  if (c.t > 1e-9) segments.push({ kind: "line", from: c.E, headingDeg: c.h0, lengthNm: c.t, key: centre ? "leg" : "abeam" });
+  segments.push(turnArc(f, c.C, c.r2, c.h0, md(c.bJ + 90), true, centre || c.t > 1e-9 ? "join-turn" : "abeam"));
+  if (c.arcDeg > 1e-6) segments.push(turnArc(f, [0, 0], f.R, md(c.bJ + 90), f.hP, true, "wheel"));
+  return approachOf(f, segments, { abeam: "Abeam", "join-turn": "합류 선회", wheel: "Wheel 합류" });
+}
+
 /**
  * Roll-in entry design for #1.
  * @param {{ wheel: { radiusNm:number, rollInStart:{alongNm:number, sideNm:number}, tasKt:number, turnSideSign:1|-1 },
  *           inboundAbeamNm:number, entryMaxG?:number, firstTurnMaxDeg?:number,
  *           scanNm?: [number, number], approachNm?: number }} input
  */
-export function calculateWheelEntryDesign({ wheel, inboundAbeamNm, entryMaxG = WHEEL_DESIGN_LIMITS.entryMaxG, firstTurnMaxDeg = WHEEL_DESIGN_LIMITS.firstTurnMaxDeg, firstTurnMode = "AUTO", scanNm = null, approachNm = 2 }) {
+export function calculateWheelEntryDesign({ wheel, inboundAbeamNm, entryMaxG = WHEEL_DESIGN_LIMITS.entryMaxG, firstTurnMaxDeg = WHEEL_DESIGN_LIMITS.firstTurnMaxDeg, firstTurnMode = "AUTO", scanNm = null, approachNm = 2, region = true, wheelApproachDeg = WHEEL_DESIGN_LIMITS.wheelApproachDeg }) {
   const f = entryFrame(wheel);
   requireFinite("inboundAbeamNm", inboundAbeamNm);
   requireFinite("entryMaxG", entryMaxG);
@@ -284,7 +380,7 @@ export function calculateWheelEntryDesign({ wheel, inboundAbeamNm, entryMaxG = W
   const step = Math.max(0.05, (s1 - s0) / 160);
   const intervals = [];
   let prevD = s0;
-  let prevOk = feasible(s0);
+  let prevOk = region ? feasible(s0) : false;
   let open = prevOk ? s0 : null;
   const edge = (a, b, okAtA) => {
     let lo = a;
@@ -296,7 +392,7 @@ export function calculateWheelEntryDesign({ wheel, inboundAbeamNm, entryMaxG = W
     }
     return okAtA ? lo : hi;
   };
-  for (let d = s0 + step; d <= s1 + 1e-9; d += step) {
+  for (let d = s0 + step; region && d <= s1 + 1e-9; d += step) {
     const ok = feasible(d);
     if (ok !== prevOk) {
       const at = edge(prevD, d, prevOk);
@@ -347,11 +443,13 @@ export function calculateWheelEntryDesign({ wheel, inboundAbeamNm, entryMaxG = W
     rollInPoint: { ...mirror(f.p), headingDeg: md(f.sign * f.hP), bearingDeg: md(f.sign * f.bP), headingVector: mirror(vec(f.hP)) },
     directLimitNm,
     scanNm: [s0, s1],
-    feasibleIntervals: intervals,
-    impossibleBelowNm: intervals.length && !intervals[0].openStart ? intervals[0].fromNm : null,
+    feasibleIntervals: region ? intervals : null,
+    impossibleBelowNm: region && intervals.length && !intervals[0].openStart ? intervals[0].fromNm : null,
     inboundAbeamNm,
     inboundFeasible: path !== null,
     path,
     wheelPoints,
+    // The BDP 3D Profile / HUD `approach` (§3 above): the entry path when there is one, else the Wheel.
+    approach: { kind: best ? "ENTRY" : "WHEEL", ...(best ? entryApproach(f, inboundAbeamNm, r1, best, approachNm) : wheelApproach(f, wheelApproachDeg)) },
   };
 }

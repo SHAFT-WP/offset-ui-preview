@@ -66,6 +66,9 @@ let topViewTextScale = 1;
 let topViewAdvanced = false;
 let bdpViewsShown = false;
 let bdpClockSec = null;
+// The flown path before the Roll-in Point for the BDP 3D Profile / HUD (owner 2026-12-01): the Design tab's entry path,
+// or the Wheel. Set by the Design tab: result → { samples, startSec, keyPoints } or null (not yet calculated).
+let bdpApproachSource = null;
 let editAircraftOf = () => 1;
 let loadedSave = null;
 let legend = null;
@@ -464,6 +467,7 @@ function refreshBdpViews() {
   if (!bdpViewsShown) { cancelBdpDiagramRender(container); return; }
   const result = lastEntry?.result;
   if (!result) { clearBdpDiagrams(container); return; }
+  const approach = bdpApproachSource?.(result) ?? null;
   try {
     renderBdpDiagrams(container, result.bombDelivery, {
       progressive: true,
@@ -474,7 +478,8 @@ function refreshBdpViews() {
       // Wheel: the Roll-in starts on the Wheel at the Roll-in Start heading and turns to the Wheel side (RIGHT / LEFT).
       topView: { orientation: "NORTH_UP", inHeadingDeg: result.rollInStartHeadingDeg, rollDirection: result.rollDirection, context: "PATTERN", rollInRangeStyle: "radial", title: "BDP #1 Top View", lateralDistance: false, remarkDetail: true, attackHeadingDeg: result.attackHeadingDeg, oneLineLabels: true },
       profileView: { timeAfterReleaseSec: bdpTimeAfterRelease(result) },
-      flightView: { rollDirection: result.rollDirection, timeSec: bdpClockSec, approach: null },
+      flightView: { rollDirection: result.rollDirection, timeSec: bdpClockSec, approach: approach?.samples ?? null,
+        ...(approach ? { startSec: approach.startSec, keyPoints: approach.keyPoints } : {}) },
     });
     syncBdpDials(container);
   } catch {
@@ -724,6 +729,12 @@ export const wheelIndexUi = Object.freeze({
   // Design tab (owner 2026-11-30): #1's last answer and typed values, read only.
   leadEntry: () => lastEntry,
   leadValues: () => ({ ...lead.values }),
+  // BDP 3D Profile / HUD path before the Roll-in Point (owner 2026-12-01), from the Design tab.
+  setBdpApproachSource(source) {
+    bdpApproachSource = typeof source === "function" ? source : null;
+    refreshBdpViews();
+  },
+  refreshBdpViews: () => refreshBdpViews(),
   onLead(listener) {
     leadListeners.add(listener);
     return () => leadListeners.delete(listener);

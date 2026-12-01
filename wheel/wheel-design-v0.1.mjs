@@ -8,9 +8,9 @@
 //    FIXED = the full angle); the impossible region shaded, the path drawn. A click on the view sets d.
 // Every number is the Wheel Design BE's (wheel-design-v0.1, in its Worker); this module only maps NM / degrees to the
 // SVG and formats text. Nothing is saved.
-const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.0", import.meta.url);
+const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.1", import.meta.url);
 
-export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.0" });
+export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.1" });
 
 const COLORS = ["#2a78d6", "#e34948", "#1baf7a", "#eb6834", "#8e5bd6"];
 const MAX_CONDITIONS = 5;
@@ -82,7 +82,7 @@ function createClient() {
         worker.postMessage({ id, kind, input });
       });
     }
-    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.0");
+    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.1");
     const { runWheelDesign } = await fallback;
     return runWheelDesign(kind, input);
   }
@@ -143,7 +143,7 @@ export function mountWheelDesign({ host, wheelUi }) {
   const enView = svg("svg", { class: "wd-entry", viewBox: "0 0 760 560", role: "img", "aria-label": "Roll-in entry" });
   enBlock.append(
     el("h3", { class: "wd-title", text: "Roll-in 진입 · 불가능 영역 (#1)" }),
-    el("p", { class: "wd-note", text: "Attack Heading 반대로 평행 입항, abeam에서 결정. 첫 선회 후 직선, 한 번의 선회로 Roll-in 원(반경 = Wheel Radius)에 접선 합류, 원을 따라 Roll-in Point까지. 그림을 누르면 그 위치가 d가 된다." }),
+    el("p", { class: "wd-note", text: "Attack Heading 반대로 평행 입항, abeam에서 결정. 첫 선회 후 직선, 한 번의 선회로 Roll-in 원(반경 = Wheel Radius)에 접선 합류, 원을 따라 Roll-in Point까지. 그림을 누르면 그 위치가 d가 된다. 이 경로는 BDP 탭의 3D Profile과 HUD에 Roll-in 전 경로로 나온다 (진입 불가면 Wheel 180°)." }),
     el("div", { class: "wd-row" },
       el("label", { class: "wd-field" }, el("span", { text: "입항 abeam 거리 d (NM)" }), dInput),
       el("label", { class: "wd-field" }, el("span", { text: "진입 G 상한" }), gInput),
@@ -287,19 +287,55 @@ export function mountWheelDesign({ host, wheelUi }) {
       return;
     }
     const id = ++latest.entry;
+    const key = entryKey();
     enStatus.textContent = "계산 중…";
     enStatus.dataset.level = "busy";
-    client.run("entry", {
-      wheel: { radiusNm: R, rollInStart: result.geometry.stations.rollInStart, tasKt: result.wheel.wheelTasKt, turnSideSign: result.turnSideSign },
+    client.run("entry", entryInput(result)).then(
+      (out) => {
+        if (id !== latest.entry) return;
+        entry = out;
+        drawEntry();
+        keepApproach(result, key, out.approach);
+      },
+      (error) => { if (id === latest.entry) { enStatus.textContent = error.message; enStatus.dataset.level = "bad"; } },
+    );
+  }
+
+  // ---- BDP 3D Profile / HUD path (owner 2026-12-01, "hud나 3d에 비행기 경로가 나타났으면") ----
+  // The entry path of the inputs above (or the Wheel when it is impossible) for #1's current answer, calculated in the
+  // Worker without the region scan when the Design tab has not done it; the BDP views redraw when it arrives.
+  const entryKey = () => JSON.stringify(state.entry);
+  const entryValid = () => [state.entry.d, state.entry.gMax, state.entry.firstTurnMax].every(num) && state.entry.gMax > 1 && state.entry.firstTurnMax >= 0 && state.entry.firstTurnMax <= 90;
+  function entryInput(result, region = true) {
+    const e = state.entry;
+    return {
+      wheel: { radiusNm: result.wheel.radiusNm, rollInStart: result.geometry.stations.rollInStart, tasKt: result.wheel.wheelTasKt, turnSideSign: result.turnSideSign },
       inboundAbeamNm: e.d,
       entryMaxG: e.gMax,
       firstTurnMaxDeg: e.firstTurnMax,
       firstTurnMode: e.mode,
-    }).then(
-      (out) => { if (id === latest.entry) { entry = out; drawEntry(); } },
-      (error) => { if (id === latest.entry) { enStatus.textContent = error.message; enStatus.dataset.level = "bad"; } },
-    );
+      region,
+    };
   }
+  const approachCache = { result: null, key: "", value: null, asked: null };
+  function keepApproach(result, key, approach) {
+    if (result !== leadResult() || key !== entryKey()) return;
+    if (approachCache.result === result && approachCache.key === key && approachCache.value === approach) return;
+    Object.assign(approachCache, { result, key, value: approach });
+    wheelUi.refreshBdpViews?.();
+  }
+  function bdpApproach(result) {
+    if (!result?.wheel || !result?.geometry?.stations?.rollInStart || !entryValid()) return null;
+    const key = entryKey();
+    if (approachCache.result === result && approachCache.key === key) return approachCache.value;
+    const ask = `${key}`;
+    if (approachCache.asked?.result !== result || approachCache.asked?.key !== ask) {
+      approachCache.asked = { result, key: ask };
+      client.run("entry", entryInput(result, false)).then((out) => keepApproach(result, ask, out.approach), () => {});
+    }
+    return null;
+  }
+  wheelUi.setBdpApproachSource?.(bdpApproach);
 
   // ---- Level Turn graph ----
   const G = { w: 760, h: 420, l: 52, r: 58, t: 16, b: 42 };
