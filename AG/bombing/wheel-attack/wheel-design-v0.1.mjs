@@ -28,7 +28,7 @@ import {
   turnRateDegSecFromTasAndBank,
 } from "../../../common/maneuvers/turn-performance/turn-performance-v0.1.mjs";
 
-export const WHEEL_DESIGN_V0_1 = Object.freeze({ id: "wheel-design-v0.1", version: "0.1.1", status: "Work / Not Official" });
+export const WHEEL_DESIGN_V0_1 = Object.freeze({ id: "wheel-design-v0.1", version: "0.1.2", status: "Work / Not Official" });
 
 export const WHEEL_DESIGN_LIMITS = Object.freeze({
   // Level Turn: the Wheel / Orbit performance evaluator's evaluated limits (wheel-orbit-performance-validity-v0.1).
@@ -264,7 +264,9 @@ function pathOf(f, d, r1, c, approachNm) {
 // path's `approach` (bdp-flight-path-v0.1.1): every 0.1 s up to the Roll-in Point, t in s (≤ 0, from the Roll-in
 // Point), x / y in ft (origin on the ground under the Roll-in Point, y = the Roll-in Start heading, x = its right),
 // heading relative to it (right +), bank right wing down +, G; level at the Roll-in altitude and at the Wheel TAS.
-// The turns start and end at full bank (no onset, as in §2). One phase ("approach") so the shared 3D legend stays true.
+// The turns start and end at full bank (no onset, as in §2).
+// Phases (owner 2026-12-01, "패턴에서 roll in 원으로 진입 후 롤인 하는 것이 어프로치"): `pattern` before the aircraft is on
+// the Roll-in circle (inbound, first turn, leg, join turn), `approach` on the circle to the Roll-in Point.
 
 const APPROACH_SAMPLE_SEC = 0.1;
 const KT_TO_NM_PER_SEC = 1 / 3600;
@@ -286,7 +288,7 @@ const segmentLength = (seg) => (seg.kind === "line" ? seg.lengthNm : seg.radiusN
 
 function turnArc(f, centre, radiusNm, fromDeg, toDeg, right, key) {
   const bankDeg = bankAngleDegFromTasAndRadius(f.tasKt, radiusNm);
-  return { kind: "arc", centre, radiusNm, fromDeg, toDeg, right, bankDeg, loadFactorG: loadFactorFromBankAngle(bankDeg), key };
+  return { kind: "arc", centre, radiusNm, fromDeg, toDeg, right, bankDeg, loadFactorG: loadFactorFromBankAngle(bankDeg), key, phase: key === "wheel" ? "approach" : "pattern" };
 }
 
 function approachOf(f, segments, keyLabels) {
@@ -308,13 +310,13 @@ function approachOf(f, segments, keyLabels) {
       headingDeg: f.sign * headingDeg,
       bankDeg: f.sign * state.bankDeg,
       loadFactor: state.loadFactor,
-      phase: "approach",
+      phase: state.phase,
     };
   };
   const at = (sNm) => {
     let rest = sNm;
     for (let i = 0; i < segments.length; i += 1) {
-      if (rest <= lengths[i] || i === segments.length - 1) return segmentState(segments[i], Math.min(rest, lengths[i]));
+      if (rest <= lengths[i] || i === segments.length - 1) return { ...segmentState(segments[i], Math.min(rest, lengths[i])), phase: segments[i].phase };
       rest -= lengths[i];
     }
     return null;
@@ -344,10 +346,10 @@ function wheelApproach(f, arcDeg) {
 }
 
 function entryApproach(f, d, r1, c, approachNm) {
-  const segments = [{ kind: "line", from: [d, approachNm], headingDeg: 180, lengthNm: approachNm, key: "inbound" }];
+  const segments = [{ kind: "line", from: [d, approachNm], headingDeg: 180, lengthNm: approachNm, key: "inbound", phase: "pattern" }];
   const { centre } = firstTurnEnd(d, c.thetaDeg, r1);
   if (centre) segments.push(turnArc(f, centre, r1, 180, c.h0, c.thetaDeg < 0, "abeam"));
-  if (c.t > 1e-9) segments.push({ kind: "line", from: c.E, headingDeg: c.h0, lengthNm: c.t, key: centre ? "leg" : "abeam" });
+  if (c.t > 1e-9) segments.push({ kind: "line", from: c.E, headingDeg: c.h0, lengthNm: c.t, key: centre ? "leg" : "abeam", phase: "pattern" });
   segments.push(turnArc(f, c.C, c.r2, c.h0, md(c.bJ + 90), true, centre || c.t > 1e-9 ? "join-turn" : "abeam"));
   if (c.arcDeg > 1e-6) segments.push(turnArc(f, [0, 0], f.R, md(c.bJ + 90), f.hP, true, "wheel"));
   return approachOf(f, segments, { abeam: "Abeam", "join-turn": "합류 선회", wheel: "Wheel 합류" });

@@ -73,7 +73,10 @@ export const BDP_3D_VIEW_V0_1 = Object.freeze({
   // 0.1.27 (owner 2026-11-30, "표시하기로 한 기체들은 모두 IP부터 그리도록"): every other aircraft shown draws its approach by leg
   // from its IP too, in the leg colours of the reference aircraft (it was one dashed line in its own colour); a halo in the
   // aircraft's colour under it names whose line it is. Aircraft without an approach are still named in the host's status.
-  version: "0.1.27",
+  // 0.1.28 (owner 2026-12-01, Wheel: "패턴에서 roll in 원으로 진입 후 롤인 하는 것이 어프로치로 규정"): a host leg `pattern`
+  // (the Wheel's way onto its Roll-in circle: inbound, first turn, leg, join turn) has its own colour and legend line,
+  // "Pattern"; the Wheel's time on the circle stays the Approach. Offset and POP-UP send no `pattern` (unchanged).
+  version: "0.1.28",
   bombScaleFactor: 2,
   cockpitMinUnits: Object.freeze({ aircraft: 56, bomb: 18 }),
   canvas: Object.freeze({ width: 900, height: 560 }),
@@ -84,9 +87,9 @@ export const BDP_3D_VIEW_V0_1 = Object.freeze({
   defaultOrbit: Object.freeze({ fromAttackHeadingDeg: 60, elevationDeg: 15 }),
   elevationLimitsDeg: Object.freeze([5, 85]),
   dragDegPerPx: Object.freeze({ azimuth: 0.4, elevation: 0.3 }),
-  phaseColors: Object.freeze({ ingress: "#8f9aa6", turn: "#e08a1e", approach: "#2a9d8f", "popup-pull-up": "#c9a227", "popup-climb": "#c9a227", "roll-in": C.rollIn, tracking: C.flightPath, sem: C.verticalTracking }),
+  phaseColors: Object.freeze({ ingress: "#8f9aa6", turn: "#e08a1e", pattern: "#6b7fd7", approach: "#2a9d8f", "popup-pull-up": "#c9a227", "popup-climb": "#c9a227", "roll-in": C.rollIn, tracking: C.flightPath, sem: C.verticalTracking }),
   // 0.1.26: the legend line of each leg before the Roll-in (the two Pop-up legs share one).
-  approachLegLabels: Object.freeze({ ingress: "IP → Offset", turn: "Offset Turn", approach: "Approach", "popup-pull-up": "Pop-up", "popup-climb": "Pop-up" }),
+  approachLegLabels: Object.freeze({ ingress: "IP → Offset", turn: "Offset Turn", pattern: "Pattern", approach: "Approach", "popup-pull-up": "Pop-up", "popup-climb": "Pop-up" }),
 });
 
 const FT_PER_NM = 6076.11549;

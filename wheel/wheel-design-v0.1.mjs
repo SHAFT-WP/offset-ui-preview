@@ -8,9 +8,9 @@
 //    FIXED = the full angle); the impossible region shaded, the path drawn. A click on the view sets d.
 // Every number is the Wheel Design BE's (wheel-design-v0.1, in its Worker); this module only maps NM / degrees to the
 // SVG and formats text. Nothing is saved.
-const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.1", import.meta.url);
+const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.2", import.meta.url);
 
-export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.1" });
+export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.2" });
 
 const COLORS = ["#2a78d6", "#e34948", "#1baf7a", "#eb6834", "#8e5bd6"];
 const MAX_CONDITIONS = 5;
@@ -82,7 +82,7 @@ function createClient() {
         worker.postMessage({ id, kind, input });
       });
     }
-    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.1");
+    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.2");
     const { runWheelDesign } = await fallback;
     return runWheelDesign(kind, input);
   }
