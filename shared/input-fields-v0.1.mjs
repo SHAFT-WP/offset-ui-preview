@@ -4,9 +4,10 @@
 // (Full BDP / Advanced toggles, Save, Default). The page owns its keys, the BE input it builds and what a Default
 // returns to; the BE decides every value.
 
-export const INPUT_FIELDS_V0_1 = Object.freeze({ id: "bombing-input-fields-v0.1", version: "0.1.1" });
+export const INPUT_FIELDS_V0_1 = Object.freeze({ id: "bombing-input-fields-v0.1", version: "0.1.2" });
 // 0.1.1 (owner 2026-11-22, "lock 버튼 눌렀을 때 딜레이"): previewToggleButton shows a pressed LOCK / LINK at once, before the
 // BE answers; the answer's sync (syncToggleButton) then shows the BE's state and clears the preview.
+// 0.1.2 (owner 2026-12-04, "bdp는 full이 기본 옵션이다"): the Full BDP toggle starts On (every page); Advanced still starts Off.
 
 // ---- The Full value behind a solved text ---------------------------------------------------------------------
 // A solve writes a rounded text into a field and keeps the Full value behind it ({ text, value }); while the field
@@ -205,13 +206,15 @@ export function installSectionTools(sections, { toolsOf, defaultLabel = "Default
         const className = tool === "fullBdp" ? "show-full-bdp" : "show-advanced";
         const label = tool === "fullBdp" ? "Full BDP" : "Advanced";
         const button = make(tool, `${label}: Off`);
-        button.setAttribute("aria-pressed", "false");
-        button.addEventListener("click", () => {
-          const on = section.classList.toggle(className);
+        const show = (on) => {
+          section.classList.toggle(className, on);
           button.classList.toggle("active", on);
           button.setAttribute("aria-pressed", String(on));
           button.textContent = `${label}: ${on ? "On" : "Off"}`;
-        });
+        };
+        // Full BDP starts On (0.1.2); Advanced starts Off.
+        show(tool === "fullBdp");
+        button.addEventListener("click", () => { show(!section.classList.contains(className)); });
       } else if (tool === "save") {
         make(tool, "Save").addEventListener("click", (event) => { onSave(event.currentTarget, section); });
       } else if (tool === "default") {

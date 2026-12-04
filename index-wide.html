@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OFFSET Tactics · V2 WORK</title>
-<link rel="stylesheet" href="./offset.css?v=e48d3fc4c137">
-  <link rel="stylesheet" href="./common/ui/result-panel-v0.1.css?v=e48d3fc4c137">
-<link rel="stylesheet" href="./wide-layout.css?v=e48d3fc4c137">
+<link rel="stylesheet" href="./offset.css?v=404ba4199c4b">
+  <link rel="stylesheet" href="./common/ui/result-panel-v0.1.css?v=404ba4199c4b">
+<link rel="stylesheet" href="./wide-layout.css?v=404ba4199c4b">
 <link rel="stylesheet" href="./popup-design-graph-v0.1.css?v=0.1.8">
 </head>
 <body class="offset-wide bombing-wide">
@@ -88,8 +88,10 @@
         <label class="field"><span class="lock-title"><span>Initial Altitude (ft MSL)</span><button id="initial-link-btn" class="lock-button" type="button" aria-label="Link Initial Altitude to Roll-in Altitude" aria-pressed="true">LINKED</button></span><input data-key="initialAltitudeMslFt" type="text" inputmode="decimal" value="16000"><span class="unit" data-initial-link-note>Linked to Roll-in Altitude</span></label>
         <label class="field"><span class="lock-title"><span>Roll-in Altitude (ft MSL)</span><button class="lock-button" type="button" data-lock-key="rollInAltitudeMslFt" aria-label="Lock Roll-in Altitude" aria-pressed="false">LOCK</button></span><input data-key="rollInAltitudeMslFt" type="text" inputmode="decimal" value="16000"><span class="unit">OA1 / BDP entry altitude · LOCK: Tracking Time → Release Alt</span></label>
         <label class="field"><span class="lock-title"><span>Dive Angle (deg)</span><button class="lock-button" type="button" data-lock-key="diveAngleDeg" aria-pressed="false">LOCK</button></span><input data-key="diveAngleDeg" type="text" inputmode="decimal" value="45"><span class="unit">BDP / Offset parameter</span></label>
+        <!-- Owner 2026-12-04: IAA right after Dive Angle (every page). -->
+        <label class="field"><span>IAA (deg)</span><input data-key="iaaDeg" type="text" inputmode="decimal"><span class="unit">Aim-off Angle · edit: Release Alt solved, Tracking Time held</span></label>
         <label class="field"><span>Tracking Time (sec)</span><input data-key="trackingTimeSec" type="text" inputmode="decimal" value="18.0"><span class="unit">Track Point → Release · 0.1 s</span></label>
-        <label class="field"><span>Release Altitude (ft MSL)</span><input data-key="releaseAltitudeMslFt" type="text" inputmode="decimal" value="6800"><span class="unit">NLT clamp is BDP-owned</span></label><label class="field"><span>NLT Release (ft MSL)</span><output class="readout" data-bdp-nlt-release>-</output><span class="unit">Result · BDP minimum release altitude</span></label><label class="field"><span>IAA (deg)</span><input data-key="iaaDeg" type="text" inputmode="decimal"><span class="unit">Aim-off Angle · edit: Release Alt solved, Tracking Time held</span></label>
+        <label class="field"><span>Release Altitude (ft MSL)</span><input data-key="releaseAltitudeMslFt" type="text" inputmode="decimal" value="6800"><span class="unit">NLT clamp is BDP-owned</span></label><label class="field"><span>NLT Release (ft MSL)</span><output class="readout" data-bdp-nlt-release>-</output><span class="unit">Result · BDP minimum release altitude</span></label>
         <label class="field"><span>Release Speed (kcas)</span><input data-key="releaseSpeedKcas" type="text" inputmode="decimal" value="450"><span class="unit">Release speed</span></label>
       </div>
     </details>
@@ -244,7 +246,7 @@
 
   <div id="flight-followers"></div>
 </main>
-<script type="module" src="./wide-layout.mjs?v=e48d3fc4c137"></script>
+<script type="module" src="./wide-layout.mjs?v=404ba4199c4b"></script>
 
 </body>
 </html>

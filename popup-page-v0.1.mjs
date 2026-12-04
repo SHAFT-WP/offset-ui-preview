@@ -3,7 +3,7 @@
 // Nothing is computed here (values come from the POP-UP Flight BE) and no page state is kept here: the controller
 // owns the state (driver, LOCKs, minimum-exposure answers, Z options) and passes it in.
 import { formatG } from "./common/ui/display-precision-v0.1.mjs?v=0.1.1";
-import { LOCK_TEXTS, previewToggleButton } from "./shared/input-fields-v0.1.mjs?v=0.1.1";
+import { LOCK_TEXTS, previewToggleButton } from "./shared/input-fields-v0.1.mjs?v=0.1.2";
 import { POPUP_Z_DIAGRAM_V0_1 } from "./AG/bombing/popup/view/popup-z-diagram-v0.1.mjs?v=0.1.7";
 
 export const POPUP_PAGE_V0_1 = Object.freeze({ id: "popup-page-v0.1", version: "0.1.7" });

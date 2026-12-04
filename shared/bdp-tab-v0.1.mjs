@@ -4,7 +4,8 @@
 // record key), so a page's pattern tab can show the same field again (BDP Profile, Roll-in) and both are one value.
 //
 // Composition (owner 2026-10-25), in this order; Full BDP Off shows 1, 2, 4 and 5:
-//   1 Target Elevation/Bomb type · (2 Wind: removed 0.1.7) · 3 BDP Profile (Full) · 4 Roll-in Turn · 5 Turn Onset · 6 SEM / Recovery (Full)
+//   1 Target Elevation/Bomb type · (2 Wind: removed 0.1.7) · 3 BDP Profile (Full; IAA right after Dive Angle since 0.1.8)
+//   · 4 Roll-in Turn · 5 Turn Onset · 6 SEM / Recovery (Full). Full BDP starts On (owner 2026-12-04, input-fields 0.1.2).
 // The SEM Turn sits inside SEM / Recovery with no heading of its own: Level SEM → the SEM Turn choice and its fields;
 // CSEM → CSEM Target FPA. The head reads "BDP #n" over the note "BDP : Bomb Delivery Planner"; the page puts the
 // Full BDP toggle immediately before Tab Default (installSectionTools with ["fullBdp", "default"]).
@@ -30,7 +31,10 @@
 // 0.1.7 (2026-12-04, owner "FE에서 Wind 비활성화, 입력창 삭제, BE는 유지" · "모든 FE에서 진행"): the Wind group and the
 // follower's Wind readout are gone. The lead form keeps windDirectionDeg / windSpeedKt as hidden inputs fixed at 0, and
 // every page sends calm wind to the unchanged BE (withCalmWind), whatever a Save, Default or Temp Def holds.
-export const BDP_TAB_V0_1 = Object.freeze({ id: "bombing-bdp-tab-v0.1", version: "0.1.7" });
+// 0.1.8 (2026-12-04, owner "iaa입력필드를 dive angle 뒤로 옮겨줘. 모든 fe 동일, bdp는 full이 기본 옵션이다"): the IAA group is
+// gone; a page with iaa: true shows the IAA field inside BDP Profile right after Dive Angle (bdpProfileFieldsMarkup
+// { iaa }), in the BDP tab and in every copy. Full BDP starts On, so the field shows on load.
+export const BDP_TAB_V0_1 = Object.freeze({ id: "bombing-bdp-tab-v0.1", version: "0.1.8" });
 
 // Wind is disabled in the FE (0.1.7): the BE still takes windDirectionDeg / windSpeedKt, always 0 (calm).
 export const BDP_CALM_WIND = Object.freeze({ windDirectionDeg: 0, windSpeedKt: 0 });
@@ -97,8 +101,8 @@ const group = (title, body, { full = false, attrs = "" } = {}) =>
 
 // BDP Profile (group 3; the pattern tab's own copy). angleOff: { value, note } for a fixed Angle-Off shown read only
 // (BOX 90°), { key, note, lock } for the pattern's own Angle-Off field (Offset Geometry; lock: its LOCK too), or null
-// (no Angle-Off row).
-export function bdpProfileFieldsMarkup({ angleOff = null, follower = null } = {}) {
+// (no Angle-Off row). iaa (0.1.8): the IAA field right after Dive Angle (a page whose Flight takes an IAA edit).
+export function bdpProfileFieldsMarkup({ angleOff = null, follower = null, iaa = false } = {}) {
   const speed = follower
     ? field("initialSpeedValue", "Initial Speed (kcas)", "Roll-in start speed", { follower })
     : `<label class="field speed-field"><span>Initial Speed</span><span class="compound"><input data-key="initialSpeedValue" type="text" inputmode="decimal"><select data-key="initialSpeedMode"><option value="CAS">kcas</option><option value="MACH">Mach</option></select></span><span class="unit">Roll-in start speed</span></label>`;
@@ -109,6 +113,7 @@ export function bdpProfileFieldsMarkup({ angleOff = null, follower = null } = {}
     + field("initialAltitudeMslFt", "Initial Altitude (ft MSL)", `<span data-initial-link-note>Linked to Roll-in Altitude</span>`, { link: "rollInAltitudeLinked", follower })
     + field("rollInAltitudeMslFt", "Roll-in Altitude (ft MSL)", "OA1 / BDP entry altitude · LOCK: Tracking Time → Release Alt", { lock: "rollInAltitudeMslFt", follower })
     + field("diveAngleDeg", "Dive Angle (deg)", "BDP parameter", { lock: "diveAngleDeg", follower })
+    + (iaa ? iaaFieldMarkup({ follower }) : "")
     + field("trackingTimeSec", "Tracking Time (sec)", "Track Point → Release · 0.1 s", { follower })
     + field("releaseAltitudeMslFt", "Release Altitude (ft MSL)", "NLT clamp is BDP-owned", { follower })
     + NLT_RELEASE_FIELD
@@ -163,8 +168,7 @@ export function bdpTabMarkup({ number = 1, weapons = [], angleOff = null, turnNo
   const wind = follower ? "" : CALM_WIND_INPUTS;
   return `<div class="section-head"><div class="bdp-tab-head"><h2 id="bdp-title-${number}">BDP #${number}</h2><p class="bdp-tab-note">${BDP_TAB_NOTE}</p></div></div>`
     + group("Target Elevation/Bomb type", field("targetElevationMslFt", "Target Elevation (ft MSL)", targetNote, { follower }) + bomb + wind)
-    + (iaa ? group("IAA", iaaFieldMarkup({ follower })) : "")
-    + group("BDP Profile", bdpProfileFieldsMarkup({ angleOff, follower }), { full: true })
+    + group("BDP Profile", bdpProfileFieldsMarkup({ angleOff, follower, iaa }), { full: true })
     + group("Roll-in Turn", rollInTurnFieldsMarkup({ follower }))
     + group("Turn Onset", turnOnsetFieldsMarkup({ turnNote, follower }))
     + `<div class="bdp-tab-group bdp-full-only bdp-extra"><h3 class="input-group-title">SEM / Recovery</h3><div class="input-grid">${semRecoveryFieldsMarkup({ follower, turnAmount, csem })}</div><div data-sem-readouts></div></div>`;

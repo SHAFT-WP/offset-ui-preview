@@ -42,14 +42,14 @@ import {
   LINK_TEXTS, LOCK_TEXTS, canonicalToTargetBearing, createEnterCommit, displayedBearing, dropSolvedIfEdited, formatBearingInput, headingText as fmtHeading,
   installSectionDisclosure as installSectionDisclosureOn, installSectionTools as installSectionToolsOn, markLockSolved, normHeading, parsedFieldValue,
   previewToggleButton, setDirectionButtons, syncLockButtons as syncLockButtonStates, syncToggleButton, valuesEquivalent,
-} from "./shared/input-fields-v0.1.mjs?v=0.1.1";
+} from "./shared/input-fields-v0.1.mjs?v=0.1.2";
 // Preset store, Save run and saved-time text: bombing app shared FE (2026-10-22); the work record is work-save-v0.1.mjs.
 import { createPresetStore, createSaveRun, savedTimeText } from "./shared/save-store-v0.1.mjs?v=0.1.1";
 // The shown-aircraft set and its #1–#4 buttons: bombing app shared FE (2026-10-22).
 import { createShownAircraft, installShownAircraftClicks } from "./shared/flight-ui-v0.1.mjs?v=0.1.0";
 // The BDP tab of index #1–#4 (owner composition 2026-10-25): bombing app shared FE, as on the BOX page.
-import { BDP_TAB_KEYS, NLT_RELEASE_FIELD, bdpTabMarkup, BDP_CALM_WIND, iaaFieldMarkup, syncBdpNltRelease } from "./shared/bdp-tab-v0.1.mjs?v=0.1.7";
-// A follower's IAA (owner 2026-11-22), next to its Release Altitude in the Offset / POP-UP tab.
+import { BDP_TAB_KEYS, NLT_RELEASE_FIELD, bdpTabMarkup, BDP_CALM_WIND, iaaFieldMarkup, syncBdpNltRelease } from "./shared/bdp-tab-v0.1.mjs?v=0.1.8";
+// A follower's IAA (owner 2026-11-22), right after its Dive Angle in the Offset / POP-UP tab (owner 2026-12-04).
 const IAA_FOLLOWER_FIELD = iaaFieldMarkup({ follower: {} });
 // Offset graphs are BE-owned views (AG/bombing/offset-bombing/view/, common/diagram/SPEC.md); this
 // controller only wires their toolbars, legend and titles.
@@ -2302,9 +2302,9 @@ function followerCalculatingMarkup(number) {
     // POP-UP (owner 2026-11-20): Initial Altitude = the Flight's Offset (Pop) Altitude, no Roll-in LINK (POP-UP Flight 0.1.21).
     initialAltitude: POPUP_MODE ? `<label class="field"><span>Initial Altitude (ft MSL)</span><input data-flight-field="initialAltitudeMslFt" type="text" inputmode="decimal"><span class="unit">= #1 Offset Altitude (Pop) · linked</span></label>` : `<label class="field"><span class="lock-title"><span>Initial Altitude (ft MSL)</span><button class="lock-button" type="button" data-flight-field="rollInAltitudeLinked" aria-label="Link Initial Altitude to Roll-in Altitude" aria-pressed="true">LINKED</button></span><input data-flight-field="initialAltitudeMslFt" type="text" inputmode="decimal"><span class="unit" data-initial-link-note>Linked to Roll-in Altitude</span></label>`,
     rollInAltitude: `<label class="field"><span>Roll-in Altitude (ft MSL)</span><input data-flight-field="rollInAltitudeMslFt" type="text" inputmode="decimal"><span class="unit">BDP entry altitude</span></label>`,
-    dive: `<label class="field"><span class="lock-title"><span>Dive Angle (deg)</span><button class="lock-button" type="button" data-flight-field="diveAngleLocked" aria-label="Lock Dive Angle" aria-pressed="false">LOCK</button></span><input data-flight-field="diveAngleDeg" type="text" inputmode="decimal"></label>`,
+    dive: `<label class="field"><span class="lock-title"><span>Dive Angle (deg)</span><button class="lock-button" type="button" data-flight-field="diveAngleLocked" aria-label="Lock Dive Angle" aria-pressed="false">LOCK</button></span><input data-flight-field="diveAngleDeg" type="text" inputmode="decimal"></label>${IAA_FOLLOWER_FIELD}`,
     tracking: `<label class="field"><span>Tracking Time (sec)</span><input data-flight-field="trackingTimeSec" type="text" inputmode="decimal"><span class="unit">Track Point → Release · 0.1 s</span></label>`,
-    releaseAltitude: `<label class="field"><span>Release Altitude (ft MSL)</span><input data-flight-field="releaseAltitudeMslFt" type="text" inputmode="decimal"></label>${NLT_RELEASE_FIELD}${IAA_FOLLOWER_FIELD}`,
+    releaseAltitude: `<label class="field"><span>Release Altitude (ft MSL)</span><input data-flight-field="releaseAltitudeMslFt" type="text" inputmode="decimal"></label>${NLT_RELEASE_FIELD}`,
     releaseSpeed: `<label class="field"><span>Release Speed (KCAS)</span><input data-flight-field="releaseSpeedKcas" type="text" inputmode="decimal"></label>`,
     // Owner 2026-11-12: the Flight's one (parallel) Run-In can be edited from every aircraft. The field is another
     // copy of #1's Run-In (data-key), so typing here is #1's Run-In edit and every copy follows the answer.
