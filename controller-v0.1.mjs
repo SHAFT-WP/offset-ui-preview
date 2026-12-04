@@ -1809,7 +1809,7 @@ function refreshBdpDiagrams(number) {
       // 2026-10-18 (owner handoff §5): the BDP Top View is Initial Up by default — this aircraft's Initial
       // (Approaching) heading into the Roll-in Point points up — or North Up, by the buttons beside its title
       // (diagrams panel 0.9.0). Independent of the Offset Top View's Run-in up (IP Bottom). True headings kept.
-      topView: { orientation: "NORTH_UP", inHeadingDeg: result.geometry.offsetHeadingDeg, rollDirection: result.geometry.direction.rollDirection, context: "PATTERN", rollInRangeStyle: "radial",
+      topView: { orientation: "NORTH_UP", inHeadingDeg: result.geometry.offsetHeadingDeg, runInHeadingDeg: result.geometry.runInHeadingDeg, rollDirection: result.geometry.direction.rollDirection, context: "PATTERN", rollInRangeStyle: "radial",
         title: offsetBdpTopViewTitle(number), lateralDistance: false,
         // 2026-10-06 (user): Remark adds Attack Heading, Dive Angle, Roll-in Bank Angle, Roll-in G, AOD; MAP on one line.
         remarkDetail: true, attackHeadingDeg: result.geometry.attackHeadingDeg, oneLineLabels: true },

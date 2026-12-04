@@ -115,10 +115,11 @@ function escapeText(value) {
 }
 
 export function bdpDiagramsMarkup({ aircraftNumber, topTitle, topAdvanced = false, topOrientation = false, profileAdvanced = false, flightViews = false, threeDTitle, hudTitle, hudTimeMarkup = "", threeDTimeMarkup = "" } = {}) {
-  // Initial Up / North Up (0.9.0, Offset): the Top View's map up, Initial Up by default.
+  // Run In / North Up (0.9.0, Offset; renamed from Initial Up 2026-12-04): the Top View map up, Run In by default.
   const orientationButtons = (kind) => kind === "top" && topOrientation
     ? `<span class="bdp-orientation" role="group" aria-label="Top View up" style="margin-left:12px;display:inline-flex;gap:4px">`
-      + `<button class="capture-button view-toggle" type="button" data-bdp-orientation="INITIAL_UP" aria-pressed="true" title="The Initial heading (into the Roll-in Point) points up">Initial Up</button>`
+      + `<button class="capture-button view-toggle" type="button" data-bdp-orientation="RUN_IN" aria-pressed="true" title="The Run In heading points up">Run In</button>`
+      + `<button class="capture-button view-toggle" type="button" data-bdp-orientation="INITIAL_UP" aria-pressed="false" title="The Initial (Approaching) heading into the Roll-in Point points up">Initial Up</button>`
       + `<button class="capture-button view-toggle" type="button" data-bdp-orientation="NORTH_UP" aria-pressed="false" title="True north points up">North Up</button></span>`
     : "";
   const advancedButton = (kind) => (kind === "top" && topAdvanced
@@ -325,13 +326,16 @@ export function renderBdpDiagrams(container, bdpResult, { scope = "bdp", aircraf
   // Advanced button (bdpDiagramsMarkup topAdvanced): its state lives on the button.
   const advancedButton = container.querySelector("[data-bdp-advanced]");
   const advancedOn = () => advancedButton?.getAttribute("aria-pressed") === "true";
-  // Initial Up / North Up buttons (0.9.0): Initial Up turns the map so the host's Initial heading
+  // Run In / North Up buttons (0.9.0): Run In turns the map so the host's Initial heading
   // (topView.inHeadingDeg) points up; North Up keeps true north up.
   const orientationButtons = [...container.querySelectorAll("[data-bdp-orientation]")];
   const orientationUp = () => {
     if (!orientationButtons.length || !Number.isFinite(Number(topView.inHeadingDeg))) return {};
-    const mode = orientationButtons.find((button) => button.getAttribute("aria-pressed") === "true")?.dataset.bdpOrientation ?? "INITIAL_UP";
-    return { upHeadingDeg: mode === "INITIAL_UP" ? Number(topView.inHeadingDeg) : 0 };
+    const mode = orientationButtons.find((button) => button.getAttribute("aria-pressed") === "true")?.dataset.bdpOrientation ?? "RUN_IN";
+    // Run In: the Flight Run-In heading up (topView.runInHeadingDeg; a host without one falls back to the Initial
+    // heading). Initial Up: the Initial (Approaching) heading up. North Up: true north.
+    const runIn = Number.isFinite(Number(topView.runInHeadingDeg)) ? Number(topView.runInHeadingDeg) : Number(topView.inHeadingDeg);
+    return { upHeadingDeg: mode === "RUN_IN" ? runIn : mode === "INITIAL_UP" ? Number(topView.inHeadingDeg) : 0 };
   };
   const top = panelView(container, "top", (svg, textScale) =>
     withLegend("top", renderBdpTopView(svg, bdpResult, { ...topView, ...orientationUp(), ...(advancedButton ? { advanced: advancedOn() } : {}), layout, viewportWidth, textScale, movableLabels: true, scope: `${scope}-top`, aircraftNumber })));

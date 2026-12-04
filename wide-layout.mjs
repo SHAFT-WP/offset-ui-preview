@@ -7,9 +7,9 @@
 // SEM & Rejoin panel; it reaches the Offset controller only through offsetIndexUi.
 // Speed conversions under every kcas / Mach speed input (owner 2026-11-24), shared by all BE pages.
 import "./shared/speed-readout-v0.1.mjs?v=0.1.0";
-import { offsetIndexUi } from "./controller-v0.1.mjs?v=7a86f35fe946";
-import { mountSemRejoin } from "./sem-rejoin-controller-v0.1.mjs?v=7a86f35fe946";
-import { mountBmsMissionPanel } from "./bms-mission-panel-v0.1.mjs?v=7a86f35fe946";
+import { offsetIndexUi } from "./controller-v0.1.mjs?v=e48d3fc4c137";
+import { mountSemRejoin } from "./sem-rejoin-controller-v0.1.mjs?v=e48d3fc4c137";
+import { mountBmsMissionPanel } from "./bms-mission-panel-v0.1.mjs?v=e48d3fc4c137";
 import { mountWideWorkspace } from "./shared/wide-workspace-v0.1.mjs?v=0.1.4";
 import { mountPopupDesignGraph } from "./popup-design-graph-v0.1.mjs?v=0.1.16";
 import { mountOffsetDesignGraph } from "./offset-design-graph-v0.1.mjs?v=0.1.18";
@@ -101,6 +101,6 @@ const bmsMission = bmsMissionRoot ? mountBmsMissionPanel({ root: bmsMissionRoot,
 if (bmsMission) globalThis.offsetBmsMission = bmsMission;
 offsetIndexUi.installSectionDisclosure();
 
-// First entry (§2): input Offset, centre Offset Top View, right Result, edit #1, shown #1. A work
+// First entry (§2; owner 2026-12-04: every FE opens on the BDP input): input BDP, centre Offset Top View, right Result, edit #1, shown #1. A work
 // save brings back its edited aircraft and shown set (2026-10-12, user).
-workspace.start({ input: "offset", center: "topview", review: "result" });
+workspace.start({ input: "bdp", center: "topview", review: "result" });
