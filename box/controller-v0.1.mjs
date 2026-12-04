@@ -9,8 +9,8 @@ import { createCalculationScheduler, createWorkerTransport } from "../common/cal
 import { WEAPON_DATABASE_V0_1 } from "../AG/bombing/bomb-delivery-planner/weapon-data-v0.1.mjs";
 import {
   BDP_FIELD_DIGITS, BDP_TAB_KEYS, bdpProfileFieldsMarkup, bdpTabMarkup, rollInTurnFieldsMarkup, syncLinkButtons, syncSemChoices, turnOnsetFieldsMarkup,
-} from "../shared/bdp-tab-v0.1.mjs?v=0.1.5";
-import { syncBdpNltRelease } from "../shared/bdp-tab-v0.1.mjs?v=0.1.5";
+} from "../shared/bdp-tab-v0.1.mjs?v=0.1.7";
+import { syncBdpNltRelease, withCalmWind } from "../shared/bdp-tab-v0.1.mjs?v=0.1.7";
 import { createEnterCommit, headingText, installSectionDisclosure as installSectionDisclosureOn, installSectionTools, parsedFieldValue, syncLockButtons } from "../shared/input-fields-v0.1.mjs?v=0.1.0";
 import { bdpResultRows, resultRow, semTurnAutoBankText } from "../shared/bdp-result-v0.1.mjs?v=0.2.0";
 import { clearDedPages, dedPagesMarkup, installDedPngClicks, readDedCard, saveDedPng, syncDedPngButtons as syncDedPngButtonStates, writeDedPages } from "../shared/ded-v0.1.mjs?v=0.1.5";
@@ -117,7 +117,8 @@ const followerRecord = (number) => (followers[number] ??= boxFlightDefaultFollow
 const followerNumbers = () => [2, 3, 4].filter((number) => number <= flightSize);
 
 function collectInput(edits) {
-  const aircraft = { 1: structuredClone(lead) };
+  // Wind is disabled in the FE (shared BDP tab 0.1.7, owner 2026-12-04): #1 always sends calm wind.
+  const aircraft = { 1: { ...structuredClone(lead), values: withCalmWind(lead.values) } };
   followerNumbers().forEach((number) => { aircraft[number] = structuredClone(followerRecord(number)); });
   const input = { schemaVersion: BOX_FLIGHT_V0_1.schemaVersion, flightSize, aircraft };
   // An edit for an aircraft no longer in the Flight goes with it.

@@ -48,7 +48,7 @@ import { createPresetStore, createSaveRun, savedTimeText } from "./shared/save-s
 // The shown-aircraft set and its #1–#4 buttons: bombing app shared FE (2026-10-22).
 import { createShownAircraft, installShownAircraftClicks } from "./shared/flight-ui-v0.1.mjs?v=0.1.0";
 // The BDP tab of index #1–#4 (owner composition 2026-10-25): bombing app shared FE, as on the BOX page.
-import { BDP_TAB_KEYS, NLT_RELEASE_FIELD, bdpTabMarkup, iaaFieldMarkup, syncBdpNltRelease } from "./shared/bdp-tab-v0.1.mjs?v=0.1.6";
+import { BDP_TAB_KEYS, NLT_RELEASE_FIELD, bdpTabMarkup, BDP_CALM_WIND, iaaFieldMarkup, syncBdpNltRelease } from "./shared/bdp-tab-v0.1.mjs?v=0.1.7";
 // A follower's IAA (owner 2026-11-22), next to its Release Altitude in the Offset / POP-UP tab.
 const IAA_FOLLOWER_FIELD = iaaFieldMarkup({ follower: {} });
 // Offset graphs are BE-owned views (AG/bombing/offset-bombing/view/, common/diagram/SPEC.md); this
@@ -264,6 +264,8 @@ const fmt = (number, digits = 2) => Number.isFinite(number) ? Number(number).toF
 // rounded solved value, else the parsed text (shared parsedFieldValue); selections go as their text.
 const NON_NUMERIC_FIELDS = new Set(["weaponId", "initialSpeedMode", "offsetSpeedMode", "side", "semEnd", "semTurnType", "semTurnDirection"]);
 function readFieldValue(key) {
+  // Wind is disabled in the FE (shared BDP tab 0.1.7, owner 2026-12-04): always calm, whatever a Load or Default wrote.
+  if (Object.hasOwn(BDP_CALM_WIND, key)) return BDP_CALM_WIND[key];
   const field = firstField(key);
   if (!field) return null;
   if (NON_NUMERIC_FIELDS.has(key)) return field.value;
@@ -3521,7 +3523,6 @@ function fileFacts(savedAt) {
     return String(node.value ?? "").trim();
   };
   const speedMode = text("initialSpeedMode");
-  const wind = text("windSpeedKt");
   return [
     [FILE_TOOL_LABEL, `${flightLayout.size} ship`],
     ["Saved", savedTimeText(savedAt)],
@@ -3529,7 +3530,7 @@ function fileFacts(savedAt) {
     ["Roll-in", `${text("initialSpeedValue")} ${speedMode || "KCAS"} / ${text("rollInAltitudeMslFt")} ft`],
     ["Dive", `${text("diveAngleDeg")}°`],
     ["TGT ELEV", `${text("targetElevationMslFt")} ft`],
-    ["Wind", wind && Number(wind) !== 0 ? `${text("windDirectionDeg")}° / ${wind} kt` : "calm"],
+    ["Wind", "calm"], // Wind disabled in the FE (2026-12-04): always calm
   ];
 }
 

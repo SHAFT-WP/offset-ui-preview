@@ -1,7 +1,7 @@
 // Wheel Design v0.1 Worker: runs the Design tab's two calculations off the page's thread (the Roll-in entry region
-// takes about half a second). Message { id, kind: "levelTurn" | "entry", input } → { id, ok, result } or
+// takes a moment). Message { id, kind: "levelTurn" | "entry", input } → { id, ok, result } or
 // { id, ok: false, error }. The page runs the same functions in-thread when a Worker cannot start.
-import { calculateWheelEntryDesign, calculateWheelLevelTurnDesign } from "./wheel-design-v0.1.mjs?v=0.1.2";
+import { calculateWheelEntryDesign, calculateWheelLevelTurnDesign } from "./wheel-design-v0.1.mjs?v=0.1.3";
 
 export function runWheelDesign(kind, input) {
   if (kind === "levelTurn") return calculateWheelLevelTurnDesign(input);

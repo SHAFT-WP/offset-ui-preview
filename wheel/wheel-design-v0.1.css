@@ -1,4 +1,4 @@
-/* Wheel page Design tab (wheel-design-v0.1.mjs, owner 2026-11-30 / 2026-12-01). */
+/* Wheel page Design tab (wheel-design-v0.1.mjs, owner 2026-11-30 / 2026-12-01 / 2026-12-03). */
 .wheel-design{display:grid;gap:16px}
 .wd-block{display:grid;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .wd-block:last-child{border-bottom:0}
@@ -50,11 +50,17 @@ circle[data-status="INVALID"]{opacity:.45}
 .wd-table tr[data-mask="true"] td:nth-child(11){color:#8e5bd6;font-weight:800}
 .wd-impossible{fill:#e34948;fill-opacity:.08}
 .wd-axis{stroke:#bdbbb3;stroke-dasharray:6 4}
-.wd-abeam{stroke:#d9d7cf;stroke-dasharray:4 4}
 .wd-wheel{fill:none;stroke:#bdbbb3;stroke-width:1.5}
-.wd-direct{stroke:#8a8983;stroke-dasharray:3 4}
 .wd-path{fill:none;stroke:#2a78d6;stroke-width:3;stroke-linejoin:round}
-.wd-path-bad{stroke:#e34948;stroke-dasharray:6 4}
+.wd-path[data-extra="true"]{stroke:#e08a1e}
+.wd-extra-g{fill:#e08a1e;fill-opacity:.08}
+.wd-return{fill:none;stroke:#8a8983;stroke-width:2;stroke-dasharray:5 4}
+.wd-csem{fill:#8a8983}
+.wd-los{stroke:#5f5e5a;stroke-width:1.2;stroke-dasharray:2 3}
+.wd-los-text{font-weight:800;fill:#1f1f1e}
+.wd-abeam-pt{fill:#fff;stroke:#1f1f1e;stroke-width:2.5}
+.wd-field[data-off="true"]{opacity:.45}
+.wd-summary li[data-level="warn"]{color:#b86a0e}
 .wd-turnstart{fill:#2a78d6}
 .wd-join{fill:#2a78d6}
 .wd-heading{stroke:#1f1f1e;stroke-width:2}

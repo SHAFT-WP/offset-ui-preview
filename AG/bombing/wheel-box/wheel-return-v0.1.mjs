@@ -29,7 +29,9 @@ export const WHEEL_RETURN_MODEL_V0_1 = Object.freeze({
   id: "wheel-return-v0.1",
   // 0.1.1 (2026-10-27, owner): the model comes from the adopted performance entry (performanceEntry); same model,
   // every number unchanged.
-  version: "0.1.1",
+  // 0.1.2 (2026-12-03, owner): calculateWheelFirstAbeamV0_1, the Wheel's Return to the first abeam (below); the
+  // Wheel-BOX Return is unchanged.
+  version: "0.1.2",
   status: "Work / MIL return on the PW-229 research model (unofficial adoption) / Not Official",
   phaseSource: "box-out-maneuver-v0.2 (Climb, OUT Turn, energy leg)",
   performanceModel: ADOPTED_PERFORMANCE_MODEL.modelId,
@@ -516,6 +518,134 @@ export function calculateWheelReturnV0_1({ start, abeam, target, turnG = WHEEL_R
       abeam: at(end),
     },
     abeamState: { ...state(end), headingChangeDeg: end.psi / DEG },
+    samples: raw.map((s) => ({ alongNm: s.x, sideNm: s.y, timeSec: s.t, distanceNm: s.d, altitudeMslFt: s.h, casKt: s.cas, headingChangeDeg: s.psi / DEG, phase: s.phase })),
+    performance: performance(),
+  };
+}
+
+// The Wheel's Return to the first abeam (owner 2026-12-03, Wheel SPEC §22): "WHEEL에서 가장 중요한 부분은 CSEM 이후
+// 첫번째로 TARGET이 내기준 L/R에 있을 때야. 그때의 거리를 보고 ROLL IN POINT로 어떻게 들어갈지를 결정하게 된다" with the
+// Wheel-BOX Return's premises (owner: "Wheel-BOX Return 전제 재사용"): from the CSEM End, the Climb (MIL, the CSEM's
+// flight-path angle, to the Turn Speed or the Roll-in Altitude), then the Return Turn toward the turn side at Return Turn
+// G: 90° bank while the path falls to level (or to the Minimum Speed), then level at the same G (the Minimum Speed held
+// by a sink). No Extension and no Join G: the Wheel has no Abeam line to join; the turn is flown until the Target is first
+// abeam (the line of sight square to the heading, on either side), and that point decides the entry. Passing over the
+// Target (closer than OVERFLIGHT_NM) is not an abeam: a CSEM End short of the Target flies on past it.
+// input: start (the CSEM End, as calculateWheelReturnV0_1's: heading = Attack Heading), rollInAltitudeMslFt, turnG.
+// Returns { status: VALID | INVALID, errors, abeam, phases, samples, performance }; never throws for a flight that
+// cannot be flown (INVALID with the reason).
+const OVERFLIGHT_NM = 0.05;
+export function calculateWheelFirstAbeamV0_1({ start, rollInAltitudeMslFt, turnG = WHEEL_RETURN_MODEL_V0_1.defaultTurnG, stepSec = WHEEL_RETURN_MODEL_V0_1.stepSec }) {
+  const model = WHEEL_RETURN_MODEL_V0_1;
+  finite("turnG", turnG);
+  if (!(turnG > 1 && turnG <= model.maxTurnG)) throw new RangeError(`Return Turn G must be > 1 and <= ${model.maxTurnG} G`);
+  if (!(finite("stepSec", stepSec) > 0)) throw new RangeError("stepSec must be > 0");
+  for (const [name, value] of Object.entries({ "start.alongNm": start?.alongNm, "start.sideNm": start?.sideNm, "start.altitudeMslFt": start?.altitudeMslFt, "start.casKt": start?.casKt, "start.fpaDeg": start?.fpaDeg, rollInAltitudeMslFt })) finite(name, value);
+
+  const probe = performanceProbe();
+  const performance = () => ({
+    modelId: ADOPTED_PERFORMANCE_MODEL.modelId,
+    adoption: "UNOFFICIAL",
+    fuelKg: model.fuelKg,
+    aoaDeg: model.nominalAoaDeg,
+    bmsFlightValidated: false,
+    ...probe.report(),
+  });
+  const base = { model: { ...model }, inputs: { turnG, rollInAltitudeMslFt }, start: { ...start } };
+  const invalid = (message) => ({ ...base, status: "INVALID", errors: [message], warnings: [], abeam: null, samples: [], performance: performance() });
+  // The line of sight against the heading: > 0 while the Target is behind the 3/9 line, < 0 ahead, 0 abeam.
+  const behind = (s) => s.x * Math.cos(s.psi) + s.y * Math.sin(s.psi);
+  const range = (s) => Math.hypot(s.x, s.y);
+  // A phase ends at the abeam: the sign of `behind` at its start flips (an overflight does not count).
+  const abeamLeft = (sign) => (s) => sign * behind(s);
+  const origin = { t: 0, x: start.alongNm, y: start.sideNm, h: start.altitudeMslFt, gamma: start.fpaDeg * DEG, psi: 0, cas: start.casKt, d: 0 };
+  const signOf = (s) => (behind(s) >= 0 ? 1 : -1);
+  const isAbeam = (s, sign) => sign * behind(s) <= 1e-9 && range(s) >= OVERFLIGHT_NM;
+  const climbSamples = [origin];
+  let climbEnd = origin;
+  let floorSec = 0;
+  let abeamState = null;
+  let slice = null;
+  let level = null;
+  try {
+    // Climb, through an overflight of the Target if the CSEM End is short of it (or over it).
+    const climbRates = phaseRates("climb", 0, probe);
+    for (let guard = 0; guard < 6; guard += 1) {
+      if (range(climbEnd) < OVERFLIGHT_NM) {
+        // Over the Target: no abeam until clear of it.
+        const leg = flyPhase("Climb", climbRates, climbEnd, (s) => Math.min(s.cas - model.turnSpeedKcas, rollInAltitudeMslFt - s.h, OVERFLIGHT_NM - range(s)), stepSec);
+        climbSamples.push(...leg.samples.slice(1));
+        floorSec += leg.floorSec;
+        climbEnd = leg.end;
+        if (OVERFLIGHT_NM - range(climbEnd) > 1e-9) break; // the Climb itself ended over the Target
+        continue;
+      }
+      const sign = signOf(climbEnd);
+      const leg = flyPhase("Climb", climbRates, climbEnd, (s) => Math.min(s.cas - model.turnSpeedKcas, rollInAltitudeMslFt - s.h, abeamLeft(sign)(s)), stepSec);
+      climbSamples.push(...leg.samples.slice(1));
+      floorSec += leg.floorSec;
+      climbEnd = leg.end;
+      if (isAbeam(climbEnd, sign)) { abeamState = { s: climbEnd, phase: "Climb" }; break; }
+      if (sign * behind(climbEnd) > 1e-9) break; // the Climb itself ended (speed or altitude)
+    }
+    const turnStart = climbEnd;
+    if (!abeamState) {
+      const sign = signOf(turnStart);
+      slice = turnStart.gamma > 1e-9
+        ? flyPhase("Turn (bank)", phaseRates("slice", turnG, probe), turnStart, (s) => Math.min(s.gamma, abeamLeft(sign)(s), s.cas - model.minimumSpeedKcas, 2 * Math.PI - s.psi), stepSec, false)
+        : { end: { ...turnStart, gamma: 0 }, samples: [{ ...turnStart, gamma: 0 }], floorSec: 0 };
+      floorSec += slice.floorSec;
+      if (slice.end.psi >= 2 * Math.PI - 1e-9) return invalid(`Return: the ${turnG} G turn does not bring the Target abeam`);
+      if (isAbeam(slice.end, sign)) abeamState = { s: slice.end, phase: "Return Turn (bank)" };
+      else {
+        const onMinimum = (cas) => (Math.abs(cas - model.minimumSpeedKcas) < 1e-6 ? model.minimumSpeedKcas : cas);
+        const levelStart = { ...slice.end, gamma: 0, cas: onMinimum(slice.end.cas) };
+        const levelSign = signOf(levelStart);
+        const stop = (s) => Math.min(abeamLeft(levelSign)(s), 2 * Math.PI - s.psi);
+        const fast = flyPhase("Turn (level)", phaseRates("level", turnG, probe, false), levelStart, (s) => Math.min(stop(s), s.cas - model.minimumSpeedKcas), stepSec, false);
+        level = fast;
+        if (stop(fast.end) > 1e-9) {
+          const held = flyPhase("Turn (level)", phaseRates("level", turnG, probe), { ...fast.end, cas: onMinimum(fast.end.cas) }, stop, stepSec);
+          level = { end: held.end, samples: [...fast.samples, ...held.samples.slice(1)], floorSec: fast.floorSec + held.floorSec };
+        }
+        floorSec += level.floorSec;
+        if (!isAbeam(level.end, levelSign)) return invalid(`Return: the ${turnG} G turn does not bring the Target abeam`);
+        abeamState = { s: level.end, phase: "Return Turn (level)" };
+      }
+    }
+  } catch (error) {
+    return invalid(`Return: ${error.message}`);
+  }
+  const end = abeamState.s;
+  const tagged = (list, phase) => list.map((s) => ({ ...s, phase }));
+  const raw = [
+    ...tagged(climbSamples, "Climb"),
+    ...(slice ? tagged(slice.samples.slice(1), "Return Turn (bank)") : []),
+    ...(level ? tagged(level.samples.slice(1), "Return Turn (level)") : []),
+  ];
+  const state = (s) => ({ alongNm: s.x, sideNm: s.y, altitudeMslFt: s.h, casKt: s.cas, timeSec: s.t, distanceNm: s.d });
+  // The Target's side at the abeam: TURN (toward the turn side, the right of the heading for a turn toward + side) or
+  // OUTSIDE (the other side).
+  const lateral = -end.x * Math.sin(end.psi) + end.y * Math.cos(end.psi);
+  return {
+    ...base,
+    status: "VALID",
+    errors: [],
+    warnings: [],
+    abeam: {
+      ...state(end),
+      tasKt: casToTas(end.cas, end.h),
+      headingChangeDeg: end.psi / DEG,
+      rangeNm: range(end),
+      targetSide: lateral < 0 ? "TURN" : "OUTSIDE",
+      phase: abeamState.phase,
+    },
+    minimumSpeedHeldSec: floorSec,
+    phases: {
+      climb: { ...state(climbEnd), fpaDeg: start.fpaDeg },
+      turnBank: slice ? { ...state(slice.end), loadFactorG: turnG, bankDeg: model.turnBankDeg, headingChangeDeg: slice.end.psi / DEG } : null,
+      turnLevel: level ? { ...state(level.end), loadFactorG: turnG, headingChangeDeg: level.end.psi / DEG } : null,
+    },
     samples: raw.map((s) => ({ alongNm: s.x, sideNm: s.y, timeSec: s.t, distanceNm: s.d, altitudeMslFt: s.h, casKt: s.cas, headingChangeDeg: s.psi / DEG, phase: s.phase })),
     performance: performance(),
   };

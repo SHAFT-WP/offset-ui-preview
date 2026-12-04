@@ -4,18 +4,22 @@
 //    Radius–Bank curves overlaid, the 5.5 G line, the reference radius (AUTO = the Wheel Radius) and the TGP masking
 //    line (ε typed, blank = off); the table under the graph. Mouse wheel zooms (Shift: X only, Alt: Y only), drag pans,
 //    double-click resets.
-// 2. Roll-in entry (#1): the inbound abeam range d, the entry G limit (2 G), the first turn (≤ 45°, AUTO = fastest or
-//    FIXED = the full angle); the impossible region shaded, the path drawn. A click on the view sets d.
+// 2. Roll-in entry (#1; owner 2026-12-03): the decision at the first abeam after the CSEM (#1's SEM, the Wheel-BOX
+//    Return's Climb and Return Turn at the Return Turn G), or a typed inbound d (no CSEM, or chosen); the rule: 45°
+//    toward the Target when d ≥ R, away inside, at the entry G (2 G); the join at the G it needs (the recommended G,
+//    above 2 G a warning, above 4 G none). The path, the Return before the abeam and d against R are drawn; for the
+//    typed d the regions over d are shaded and a click on the view sets d.
 // Every number is the Wheel Design BE's (wheel-design-v0.1, in its Worker); this module only maps NM / degrees to the
 // SVG and formats text. Nothing is saved.
-const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.2", import.meta.url);
+const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.3", import.meta.url);
 
-export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.2" });
+export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.3" });
 
 const COLORS = ["#2a78d6", "#e34948", "#1baf7a", "#eb6834", "#8e5bd6"];
 const MAX_CONDITIONS = 5;
 const SVG_NS = "http://www.w3.org/2000/svg";
-const FIRST_TURN_TEXT = { OUT: "바깥 이탈", IN: "안쪽 꺾기", NONE: "없음" };
+const FIRST_TURN_TEXT = { OUT: "바깥 (Target 반대쪽)", IN: "안쪽 (Target 쪽)", NONE: "없음" };
+const SIDE_TEXT = { RIGHT: "오른쪽", LEFT: "왼쪽" };
 const REASON_TEXT = { MAX_MACH_EXCEEDED: "Mach 0.95 초과", MAX_POSITIVE_LOAD_FACTOR_EXCEEDED: "5.5 G 초과" };
 
 const el = (tag, attrs = {}, ...children) => {
@@ -82,7 +86,7 @@ function createClient() {
         worker.postMessage({ id, kind, input });
       });
     }
-    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.2");
+    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.3");
     const { runWheelDesign } = await fallback;
     return runWheelDesign(kind, input);
   }
@@ -99,7 +103,7 @@ export function mountWheelDesign({ host, wheelUi }) {
     refRadius: null,
     epsilon: 0,
     view: null,
-    entry: { d: 1, gMax: 2, firstTurnMax: 45, mode: "AUTO" },
+    entry: { source: "SEM_RETURN", d: 1, firstTurn: 45, gEntry: 2, gMax: 4, returnG: 1.5 },
   };
   let levelTurn = null;
   let entry = null;
@@ -132,23 +136,30 @@ export function mountWheelDesign({ host, wheelUi }) {
   );
 
   const enBlock = el("section", { class: "wd-block" });
+  const sourceSelect = el("select", { "aria-label": "Abeam source" },
+    el("option", { value: "SEM_RETURN", text: "CSEM 후 첫 abeam (자동)" }),
+    el("option", { value: "MANUAL", text: "입항 d 직접 입력" }));
   const dInput = el("input", { type: "text", inputmode: "decimal", value: "1.0", "aria-label": "Inbound abeam range NM" });
-  const gInput = el("input", { type: "text", inputmode: "decimal", value: "2.0", "aria-label": "Entry G limit" });
-  const tInput = el("input", { type: "text", inputmode: "decimal", value: "45", "aria-label": "First turn max deg" });
-  const modeSelect = el("select", { "aria-label": "First turn mode" },
-    el("option", { value: "AUTO", text: "자동 (최단 시간)" }),
-    el("option", { value: "FIXED", text: "고정 (최대 각)" }));
+  const tInput = el("input", { type: "text", inputmode: "decimal", value: "45", "aria-label": "First turn deg" });
+  const gInput = el("input", { type: "text", inputmode: "decimal", value: "2.0", "aria-label": "Entry G" });
+  const gMaxInput = el("input", { type: "text", inputmode: "decimal", value: "4.0", "aria-label": "Join G max" });
+  const rgInput = el("input", { type: "text", inputmode: "decimal", value: "1.5", "aria-label": "Return Turn G" });
+  const dField = el("label", { class: "wd-field" }, el("span", { text: "입항 abeam 거리 d (NM)" }), dInput);
+  const rgField = el("label", { class: "wd-field" }, el("span", { text: "Return Turn G (≤ 3)" }), rgInput);
   const enStatus = el("p", { class: "wd-status" });
   const enSummary = el("ul", { class: "wd-summary" });
   const enView = svg("svg", { class: "wd-entry", viewBox: "0 0 760 560", role: "img", "aria-label": "Roll-in entry" });
   enBlock.append(
-    el("h3", { class: "wd-title", text: "Roll-in 진입 · 불가능 영역 (#1)" }),
-    el("p", { class: "wd-note", text: "Attack Heading 반대로 평행 입항, abeam에서 결정. 첫 선회 후 직선, 한 번의 선회로 Roll-in 원(반경 = Wheel Radius)에 접선 합류, 원을 따라 Roll-in Point까지. 그림을 누르면 그 위치가 d가 된다. 이 경로는 BDP 탭의 3D Profile과 HUD에 Roll-in 전 경로로 나온다 (진입 불가면 Wheel 180°)." }),
+    el("h3", { class: "wd-title", text: "Roll-in 진입 · CSEM 후 첫 abeam에서 결정 (#1)" }),
+    el("p", { class: "wd-note", text: "CSEM 후 처음으로 Target이 3/9(L/R)에 올 때의 거리 d를 Roll-in 원 반경 R(= Wheel Radius)과 비교한다. d ≥ R이면 Target 쪽으로, d < R이면 반대쪽으로 45° 꺾고(진입 G), 직선 후 한 번의 선회로 Roll-in 원에 접선 합류, 원을 따라 Roll-in Point까지. 진입 G로 합류가 안 되면 필요한 G를 권장 G로 낸다 (최대 G까지). CSEM이 없으면(SEM End LEVEL) 입항 d(Attack Heading 반대로 평행)를 쓴다. 이 경로는 BDP 탭의 3D Profile과 HUD에 Roll-in 전 경로로 나온다 (진입 불가면 Wheel 180°)." }),
     el("div", { class: "wd-row" },
-      el("label", { class: "wd-field" }, el("span", { text: "입항 abeam 거리 d (NM)" }), dInput),
-      el("label", { class: "wd-field" }, el("span", { text: "진입 G 상한" }), gInput),
-      el("label", { class: "wd-field" }, el("span", { text: "첫 선회 최대 (°)" }), tInput),
-      el("label", { class: "wd-field" }, el("span", { text: "첫 선회" }), modeSelect)),
+      el("label", { class: "wd-field" }, el("span", { text: "결정 위치" }), sourceSelect),
+      rgField,
+      dField),
+    el("div", { class: "wd-row" },
+      el("label", { class: "wd-field" }, el("span", { text: "첫 선회 (°)" }), tInput),
+      el("label", { class: "wd-field" }, el("span", { text: "진입 G (첫 선회 · 권장 상한)" }), gInput),
+      el("label", { class: "wd-field" }, el("span", { text: "합류 최대 G" }), gMaxInput)),
     enStatus,
     enSummary,
     el("div", { class: "wd-shell" }, enView),
@@ -229,10 +240,12 @@ export function mountWheelDesign({ host, wheelUi }) {
   });
   refInput.addEventListener("input", () => { state.refRadius = parse(refInput.value); schedule(); });
   epsInput.addEventListener("input", () => { state.epsilon = parse(epsInput.value); schedule(); });
+  sourceSelect.addEventListener("change", () => { state.entry.source = sourceSelect.value; schedule(); });
   dInput.addEventListener("input", () => { state.entry.d = parse(dInput.value); schedule(); });
-  gInput.addEventListener("input", () => { state.entry.gMax = parse(gInput.value); schedule(); });
-  tInput.addEventListener("input", () => { state.entry.firstTurnMax = parse(tInput.value); schedule(); });
-  modeSelect.addEventListener("change", () => { state.entry.mode = modeSelect.value; schedule(); });
+  tInput.addEventListener("input", () => { state.entry.firstTurn = parse(tInput.value); schedule(); });
+  gInput.addEventListener("input", () => { state.entry.gEntry = parse(gInput.value); schedule(); });
+  gMaxInput.addEventListener("input", () => { state.entry.gMax = parse(gMaxInput.value); schedule(); });
+  rgInput.addEventListener("input", () => { state.entry.returnG = parse(rgInput.value); schedule(); });
 
   // ---- requests ----
   function schedule() {
@@ -281,8 +294,8 @@ export function mountWheelDesign({ host, wheelUi }) {
       enView.replaceChildren();
       return;
     }
-    if (![e.d, e.gMax, e.firstTurnMax].every(num) || !(e.gMax > 1) || !(e.firstTurnMax >= 0 && e.firstTurnMax <= 90)) {
-      enStatus.textContent = "d, G 상한(> 1), 첫 선회 최대(0–90°)를 확인하세요.";
+    if (!entryValid()) {
+      enStatus.textContent = "d, 첫 선회(0–90°), 진입 G(> 1), 합류 최대 G(≥ 진입 G), Return Turn G(1–3)를 확인하세요.";
       enStatus.dataset.level = "warn";
       return;
     }
@@ -305,15 +318,30 @@ export function mountWheelDesign({ host, wheelUi }) {
   // The entry path of the inputs above (or the Wheel when it is impossible) for #1's current answer, calculated in the
   // Worker without the region scan when the Design tab has not done it; the BDP views redraw when it arrives.
   const entryKey = () => JSON.stringify(state.entry);
-  const entryValid = () => [state.entry.d, state.entry.gMax, state.entry.firstTurnMax].every(num) && state.entry.gMax > 1 && state.entry.firstTurnMax >= 0 && state.entry.firstTurnMax <= 90;
+  const entryValid = () => {
+    const e = state.entry;
+    return [e.d, e.firstTurn, e.gEntry, e.gMax, e.returnG].every(num) && e.firstTurn >= 0 && e.firstTurn <= 90 && e.gEntry > 1 && e.gMax >= e.gEntry && e.returnG > 1 && e.returnG <= 3;
+  };
+  // #1's SEM as the BE reads it (the first abeam after a CSEM): its state, the last SEM path sample and the Release
+  // station; the Roll-in Altitude from the Wheel tab.
+  function semOf(result) {
+    const sem = result.bombDelivery?.public?.sem;
+    if (!sem) return null;
+    return { status: sem.status, end: sem.end, endSample: result.bombDelivery.visualization?.semPathSamples?.at(-1) ?? null, release: result.geometry?.stations?.release ?? null };
+  }
   function entryInput(result, region = true) {
     const e = state.entry;
+    const alt = leadValues().rollInAltitudeMslFt;
     return {
       wheel: { radiusNm: result.wheel.radiusNm, rollInStart: result.geometry.stations.rollInStart, tasKt: result.wheel.wheelTasKt, turnSideSign: result.turnSideSign },
+      abeamSource: e.source,
       inboundAbeamNm: e.d,
-      entryMaxG: e.gMax,
-      firstTurnMaxDeg: e.firstTurnMax,
-      firstTurnMode: e.mode,
+      sem: e.source === "SEM_RETURN" ? semOf(result) : null,
+      rollInAltitudeMslFt: num(alt) ? alt : null,
+      returnTurnG: e.returnG,
+      firstTurnDeg: e.firstTurn,
+      entryMaxG: e.gEntry,
+      joinMaxG: e.gMax,
       region,
     };
   }
@@ -447,6 +475,19 @@ export function mountWheelDesign({ host, wheelUi }) {
 
   // ---- Entry view ----
   let entryMap = null;
+  const pts = (list) => list.map((p) => `${entryMap.X(p.xNm).toFixed(1)},${entryMap.Y(p.yNm).toFixed(1)}`).join(" ");
+  // The complement of `intervals` (display x = side sign × d) within [left, right].
+  function gapsOf(intervals, s, left, right) {
+    const covered = intervals.map((iv) => [s * iv.fromNm, s * iv.toNm].sort((a, b) => a - b)).sort((p, q) => p[0] - q[0]);
+    const gaps = [];
+    let cursor = left;
+    for (const [a, b] of covered) {
+      if (a > cursor) gaps.push([cursor, a]);
+      cursor = Math.max(cursor, b);
+    }
+    if (cursor < right) gaps.push([cursor, right]);
+    return gaps;
+  }
   function drawEntry() {
     const out = entry;
     enView.replaceChildren();
@@ -454,80 +495,107 @@ export function mountWheelDesign({ host, wheelUi }) {
     if (!out) return;
     const s = out.turnSideSign;
     const R = out.wheelRadiusNm;
+    const a = out.abeam;
+    const manual = a.source === "MANUAL" || a.fallback;
     const d = out.inboundAbeamNm;
-    // Bounds: the Wheel, the inbound line and the path, Attack Heading up.
-    const xsAll = [-R - 0.6, R + 0.6, s * d, ...(out.path?.points ?? []).map((p) => p.xNm)];
-    const ysAll = [-R - 0.8, Math.max(R + 0.6, 2.6), ...(out.path?.points ?? []).map((p) => p.yNm)];
+    dField.dataset.off = String(!manual);
+    rgField.dataset.off = String(a.source !== "SEM_RETURN");
+    // Bounds: the Wheel, the abeam, the Return before it and the path, Attack Heading up.
+    const shown = [...(out.path?.points ?? []), ...(a.returnPath ?? []), a.point, out.rollInPoint];
+    const xsAll = [-R - 0.6, R + 0.6, ...shown.map((p) => p.xNm)];
+    const ysAll = [-R - 0.8, Math.max(R + 0.6, 2.6), ...shown.map((p) => p.yNm)];
     const W = 760;
     const H = 560;
     const pad = 28;
     const xMin = Math.min(...xsAll) - 0.3;
     const xMax = Math.max(...xsAll) + 0.3;
-    const yMin = Math.min(...ysAll);
-    const yMax = Math.max(...ysAll);
+    const yMin = Math.min(...ysAll) - 0.2;
+    const yMax = Math.max(...ysAll) + 0.2;
     const k = Math.min((W - 2 * pad) / (xMax - xMin), (H - 2 * pad - 20) / (yMax - yMin));
     const ox = (W - k * (xMax - xMin)) / 2 - k * xMin;
     const oy = pad + 20 + k * yMax;
     const X = (x) => ox + k * x;
     const Y = (y) => oy - k * y;
-    entryMap = { k, ox, oy, s };
+    entryMap = { k, ox, oy, s, X, Y, manual };
     enView.append(svg("rect", { x: 0, y: 0, width: W, height: H, fill: "#fff" }));
-    // Impossible region: the complement of the feasible intervals (display x = side sign × d).
-    const covered = out.feasibleIntervals.map((iv) => [s * iv.fromNm, s * iv.toNm].sort((a, b) => a - b));
-    const leftEdge = (0 - ox) / k;
-    const rightEdge = (W - ox) / k;
-    const gaps = [];
-    let cursor = leftEdge;
-    for (const [a, b] of covered.sort((p, q) => p[0] - q[0])) {
-      if (a > cursor) gaps.push([cursor, a]);
-      cursor = Math.max(cursor, b);
+    // The typed inbound: the regions over d (beyond the maximum G: none; between the entry G and it: more G).
+    if (manual && out.feasibleIntervals && out.comfortIntervals) {
+      const left = (0 - ox) / k;
+      const right = (W - ox) / k;
+      for (const [x0, x1] of gapsOf(out.comfortIntervals, s, left, right)) enView.append(svg("rect", { class: "wd-extra-g", x: X(x0), y: 0, width: Math.max(0, X(x1) - X(x0)), height: H }));
+      for (const [x0, x1] of gapsOf(out.feasibleIntervals, s, left, right)) enView.append(svg("rect", { class: "wd-impossible", x: X(x0), y: 0, width: Math.max(0, X(x1) - X(x0)), height: H }));
     }
-    if (cursor < rightEdge) gaps.push([cursor, rightEdge]);
-    for (const [a, b] of gaps) enView.append(svg("rect", { class: "wd-impossible", x: X(a), y: 0, width: Math.max(0, X(b) - X(a)), height: H }));
-    // Frame lines.
     enView.append(
       svg("line", { class: "wd-axis", x1: X(0), x2: X(0), y1: 0, y2: H }),
-      svg("line", { class: "wd-abeam", x1: 0, x2: W, y1: Y(0), y2: Y(0) }),
-      svg("text", { class: "wd-label", x: W - 8, y: Y(0) - 6, "text-anchor": "end" }, "abeam (결정)"),
       svg("text", { class: "wd-label", x: X(0) + 6, y: 16 }, "Attack Heading ↑"),
-      svg("polyline", { class: "wd-wheel", points: out.wheelPoints.map((p) => `${X(p.xNm).toFixed(1)},${Y(p.yNm).toFixed(1)}`).join(" ") }),
-      svg("line", { class: "wd-direct", x1: X(s * out.directLimitNm), x2: X(s * out.directLimitNm), y1: Y(0), y2: Y(out.rollInPoint.yNm) }),
+      svg("polyline", { class: "wd-wheel", points: pts(out.wheelPoints) }),
+      // R on the side away from the turn (the path keeps to the turn side).
+      svg("text", { class: "wd-label wd-wheel-text", x: X(out.wheelPoints[108].xNm) - s * 6, y: Y(out.wheelPoints[108].yNm) - 6, "text-anchor": s > 0 ? "end" : "start" }, `R ${fx(R, 2)} NM`),
+    );
+    // Before the abeam: the Return from the CSEM End, or the typed inbound.
+    if (a.returnPath?.length) {
+      enView.append(
+        svg("polyline", { class: "wd-return", points: pts(a.returnPath) }),
+        svg("circle", { class: "wd-csem", cx: X(a.csemEnd.xNm), cy: Y(a.csemEnd.yNm), r: 4.5 }),
+        svg("text", { class: "wd-label", x: X(a.csemEnd.xNm) + 7, y: Y(a.csemEnd.yNm) + 4 }, "CSEM End"),
+      );
+    } else {
+      enView.append(svg("line", { class: "wd-return", x1: X(a.point.xNm), x2: X(a.point.xNm), y1: 0, y2: Y(a.point.yNm) }));
+    }
+    // d against R: the line of sight at the abeam (the 3/9 line).
+    enView.append(
+      svg("line", { class: "wd-los", x1: X(0), y1: Y(0), x2: X(a.point.xNm), y2: Y(a.point.yNm) }),
+      svg("text", { class: "wd-label wd-los-text", x: X(a.point.xNm / 2) + 6, y: Y(a.point.yNm / 2) - 6 }, `d ${fx(a.rangeNm, 2)} NM ${out.rule.inward ? "≥" : "<"} R`),
       svg("circle", { cx: X(0), cy: Y(0), r: 4, fill: "#1f1f1e" }),
       svg("text", { class: "wd-label", x: X(0) - 6, y: Y(0) + 16, "text-anchor": "end" }, "Target"),
     );
-    // Inbound line and path.
     if (out.path) {
       const p = out.path;
-      enView.append(svg("polyline", { class: "wd-path", points: p.points.map((q) => `${X(q.xNm).toFixed(1)},${Y(q.yNm).toFixed(1)}`).join(" ") }));
+      enView.append(svg("polyline", { class: "wd-path", "data-extra": String(!p.withinEntryG), points: pts(p.points) }));
       enView.append(svg("circle", { class: "wd-turnstart", cx: X(p.turnStart.xNm), cy: Y(p.turnStart.yNm), r: 5 }));
       enView.append(svg("rect", { class: "wd-join", x: X(p.join.xNm) - 5, y: Y(p.join.yNm) - 5, width: 10, height: 10 }));
-    } else {
-      enView.append(svg("line", { class: "wd-path wd-path-bad", x1: X(s * d), x2: X(s * d), y1: 0, y2: Y(0) }));
     }
+    enView.append(
+      svg("line", { class: "wd-heading", x1: X(a.point.xNm), y1: Y(a.point.yNm), x2: X(a.point.xNm) + 26 * a.headingVector.xNm, y2: Y(a.point.yNm) - 26 * a.headingVector.yNm }),
+      svg("circle", { class: "wd-abeam-pt", cx: X(a.point.xNm), cy: Y(a.point.yNm), r: 6 }),
+      svg("text", { class: "wd-label", x: X(a.point.xNm) + 9, y: Y(a.point.yNm) + 18 }, "abeam (결정)"),
+    );
     const rp = out.rollInPoint;
     enView.append(
       svg("line", { class: "wd-heading", x1: X(rp.xNm), y1: Y(rp.yNm), x2: X(rp.xNm) + 26 * rp.headingVector.xNm, y2: Y(rp.yNm) - 26 * rp.headingVector.yNm }),
       svg("circle", { cx: X(rp.xNm), cy: Y(rp.yNm), r: 6, fill: "#1f1f1e" }),
       svg("text", { class: "wd-label", x: X(rp.xNm), y: Y(rp.yNm) + 22, "text-anchor": "middle" }, "Roll-in Point"),
-      svg("text", { class: "wd-legend", x: 10, y: H - 8 }, "음영: 진입 불가 · 점선 세로: 직선 진입 한계 · ● 합류 선회 시작 · ■ Roll-in 원 합류"),
+      svg("text", { class: "wd-legend", x: 10, y: H - 8 }, `${manual ? "음영: 진입 불가 · 연한 음영: 진입 G 초과 (권장 G) · " : "회색 점선: CSEM 후 Return · "}● 합류 선회 시작 · ■ Roll-in 원 합류`),
     );
     // Text.
-    const ivText = out.feasibleIntervals.map((iv) => `${iv.openStart ? "≤ " : ""}${fx(iv.fromNm, 2)} – ${fx(iv.toNm, 2)}${iv.openEnd ? " 이상" : ""}`).join(", ");
-    enStatus.textContent = out.inboundFeasible ? `d ${fx(d, 2)} NM: 진입 가능` : `d ${fx(d, 2)} NM: 진입 불가 (${fx(out.entryMaxG, 1)} G 이하, 첫 선회 ${fk(out.firstTurnMaxDeg)}° 이내)`;
-    enStatus.dataset.level = out.inboundFeasible ? "ok" : "bad";
-    const li = (text) => el("li", { text });
-    enSummary.append(
-      li(`진입 가능 d: ${ivText || "없음"} NM  ·  직선 진입 한계 d ≥ ${fx(out.directLimitNm, 2)} NM`),
-      li(`Wheel R ${fx(R, 2)} NM · TAS ${fk(out.tasKt)} kt · ${fx(out.entryMaxG, 1)} G 선회 반경 ${fx(out.entryTurnRadiusNm, 2)} NM · Roll-in Point 방위 ${fx(rp.bearingDeg, 1)}°, heading ${fx(rp.headingDeg, 1)}°`),
-    );
-    if (out.path) {
-      const p = out.path;
-      const first = p.firstTurn === "NONE" ? "첫 선회 없음" : `첫 선회 ${FIRST_TURN_TEXT[p.firstTurn]} ${fk(p.firstTurnDeg)}° (${fx(p.firstTurnG, 1)} G)`;
-      enSummary.append(li(`${first} → 직선 ${fx(p.legNm, 2)} NM → 합류 선회 ${fx(p.joinTurnG, 2)} G · ${fk(p.joinTurnDeg)}° → Roll-in Point 앞 ${fx(p.joinBeforeRollInDeg, 1)}°에서 원 합류 → abeam부터 ${fk(p.timeSec)} s`));
+    const li = (text, level) => el("li", { text, ...(level ? { "data-level": level } : {}) });
+    const p = out.path;
+    const ruleText = `${out.rule.inward ? "d ≥ R" : "d < R"} → ${FIRST_TURN_TEXT[out.rule.firstTurn]} ${fk(out.rule.firstTurnDeg)}°`;
+    if (p) {
+      enStatus.textContent = `d ${fx(a.rangeNm, 2)} NM · R ${fx(R, 2)} NM → ${ruleText} · 권장 G ${fx(p.recommendedG, 1)}${p.withinEntryG ? "" : ` (진입 G ${fx(out.entryMaxG, 1)} 초과)`}`;
+      enStatus.dataset.level = p.withinEntryG ? "ok" : "warn";
+    } else {
+      const need = num(out.minJoinGNeeded) ? `필요 G ${fx(out.minJoinGNeeded, 1)} > ${fx(out.joinMaxG, 1)} G` : "접선 합류 경로 없음";
+      enStatus.textContent = `d ${fx(a.rangeNm, 2)} NM · R ${fx(R, 2)} NM → ${ruleText}: 진입 불가 (${need})`;
+      enStatus.dataset.level = "bad";
     }
+    if (a.fallback) enSummary.append(li(`CSEM 후 abeam 없음 (${a.reason}) → 입항 d ${fx(d, 2)} NM를 씁니다. Wheel 탭에서 SEM End를 CLIMB로 하면 CSEM 후 abeam에서 결정합니다.`, "warn"));
+    if (a.source === "SEM_RETURN" && !a.fallback) {
+      enSummary.append(li(`첫 abeam: CSEM End 후 ${fk(a.timeFromCsemEndSec)} s · ${a.phase} (Return Turn ${fx(a.returnTurnG, 1)} G) · ${fk(a.altitudeMslFt)} ft · ${fk(a.casKt)} kcas (TAS ${fk(a.tasKt)} kt) · heading 변화 ${fk(a.headingChangeDeg)}° · Target ${SIDE_TEXT[a.targetSide]}`));
+    }
+    if (p) {
+      const first = p.firstTurn === "NONE" ? "첫 선회 없음" : `${FIRST_TURN_TEXT[p.firstTurn]} ${fk(p.firstTurnDeg)}° (${fx(p.firstTurnG, 1)} G)`;
+      enSummary.append(li(`${first} → 직선 ${fx(p.legNm, 2)} NM → 합류 선회 ${fx(p.joinTurnG, 2)} G · ${fk(p.joinTurnDeg)}° → Roll-in Point 앞 ${fx(p.joinBeforeRollInDeg, 1)}°에서 원 합류 → abeam부터 ${fk(p.timeSec)} s`));
+      enSummary.append(li(`권장 G ${fx(p.recommendedG, 1)} (합류 선회)${p.withinEntryG ? "" : ` — 진입 G ${fx(out.entryMaxG, 1)}로는 합류가 안 됩니다`}`, p.withinEntryG ? null : "warn"));
+    }
+    if (manual && out.feasibleIntervals) {
+      const ivText = (list) => list.map((iv) => `${iv.openStart ? "≤ " : ""}${fx(iv.fromNm, 2)} – ${fx(iv.toNm, 2)}${iv.openEnd ? " 이상" : ""}`).join(", ") || "없음";
+      enSummary.append(li(`입항 d 진입 가능: ${fx(out.entryMaxG, 1)} G 이내 ${ivText(out.comfortIntervals)} NM · ${fx(out.joinMaxG, 1)} G 이내 ${ivText(out.feasibleIntervals)} NM`));
+    }
+    enSummary.append(li(`Wheel R ${fx(R, 2)} NM · 진입 TAS ${fk(out.tasKt)} kt (Wheel ${fk(out.wheelTasKt)} kt) · ${fx(out.entryMaxG, 1)} G 선회 반경 ${fx(out.entryTurnRadiusNm, 2)} NM · Roll-in Point 방위 ${fx(rp.bearingDeg, 1)}°, heading ${fx(rp.headingDeg, 1)}°`));
   }
   enView.addEventListener("click", (event) => {
-    if (!entryMap) return;
+    if (!entryMap?.manual) return;
     const rect = enView.getBoundingClientRect();
     const sx = ((event.clientX - rect.left) / rect.width) * 760;
     const x = (sx - entryMap.ox) / entryMap.k;

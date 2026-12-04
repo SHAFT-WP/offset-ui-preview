@@ -4,7 +4,7 @@
 // record key), so a page's pattern tab can show the same field again (BDP Profile, Roll-in) and both are one value.
 //
 // Composition (owner 2026-10-25), in this order; Full BDP Off shows 1, 2, 4 and 5:
-//   1 Target Elevation/Bomb type · 2 Wind · 3 BDP Profile (Full) · 4 Roll-in Turn · 5 Turn Onset · 6 SEM / Recovery (Full)
+//   1 Target Elevation/Bomb type · (2 Wind: removed 0.1.7) · 3 BDP Profile (Full) · 4 Roll-in Turn · 5 Turn Onset · 6 SEM / Recovery (Full)
 // The SEM Turn sits inside SEM / Recovery with no heading of its own: Level SEM → the SEM Turn choice and its fields;
 // CSEM → CSEM Target FPA. The head reads "BDP #n" over the note "BDP : Bomb Delivery Planner"; the page puts the
 // Full BDP toggle immediately before Tab Default (installSectionTools with ["fullBdp", "default"]).
@@ -27,7 +27,19 @@
 // 0.1.5 (2026-11-09, owner): the wind direction is magnetic like every heading of the bombing pages (label MAG).
 // 0.1.6 (2026-11-22, owner "bdp에 iaa 입력 필드 넣어줄 것"): a page whose Flight takes an IAA edit (iaa: true; Offset,
 // POP-UP) shows the IAA group (always, after Wind): the IAA flown, editable; the Flight solves the Release Altitude.
-export const BDP_TAB_V0_1 = Object.freeze({ id: "bombing-bdp-tab-v0.1", version: "0.1.6" });
+// 0.1.7 (2026-12-04, owner "FE에서 Wind 비활성화, 입력창 삭제, BE는 유지" · "모든 FE에서 진행"): the Wind group and the
+// follower's Wind readout are gone. The lead form keeps windDirectionDeg / windSpeedKt as hidden inputs fixed at 0, and
+// every page sends calm wind to the unchanged BE (withCalmWind), whatever a Save, Default or Temp Def holds.
+export const BDP_TAB_V0_1 = Object.freeze({ id: "bombing-bdp-tab-v0.1", version: "0.1.7" });
+
+// Wind is disabled in the FE (0.1.7): the BE still takes windDirectionDeg / windSpeedKt, always 0 (calm).
+export const BDP_CALM_WIND = Object.freeze({ windDirectionDeg: 0, windSpeedKt: 0 });
+// A Flight record's values with the wind forced calm (keys added when missing).
+export function withCalmWind(values) {
+  return { ...values, ...BDP_CALM_WIND };
+}
+// The hidden wind inputs of the lead form: the record keys stay on the page (Tab Default, Save / Load) but show nothing.
+const CALM_WIND_INPUTS = Object.keys(BDP_CALM_WIND).map((key) => `<input data-key="${key}" type="hidden" value="0">`).join("");
 
 // The IAA field (0.1.6): the BDP's Aim-off Angle, one decimal; typed, the Flight moves Release (and Roll-in) Altitude.
 export function iaaFieldMarkup({ follower = null } = {}) {
@@ -142,17 +154,15 @@ export function semRecoveryFieldsMarkup({ follower = null, turnAmount = null, cs
 // ---- The whole tab ---------------------------------------------------------------------------------------------
 
 // The BDP section's content (head + groups) of aircraft `number`. weapons: [{ id, label }] for the Bomb select.
-// angleOff: as bdpProfileFieldsMarkup. turnNote: as turnOnsetFieldsMarkup. targetNote / windNote: the Target
-// Elevation and Wind Direction notes. follower: the follower form (above).
+// angleOff: as bdpProfileFieldsMarkup. turnNote: as turnOnsetFieldsMarkup. targetNote: the Target
+// Elevation note (windNote: accepted, unused since 0.1.7). follower: the follower form (above).
 export function bdpTabMarkup({ number = 1, weapons = [], angleOff = null, turnNote, targetNote = "Target MSL", windNote = "MAG · wind FROM", follower = null, turnAmount = null, csem = null, iaa = false } = {}) {
   const options = weapons.map((weapon) => `<option value="${esc(weapon.id)}">${esc(weapon.label ?? weapon.id)}</option>`).join("");
   const bomb = `<label class="field${follower ? " flight-weapon-field" : ""}"><span>Bomb</span><select ${keyAttr("weaponId", follower)}>${options}</select><span class="unit">BDP weapon database</span></label>`;
-  const wind = follower
-    ? `<label class="field"><span>Wind FROM / Speed</span><output data-flight-readout="wind">-</output><span class="unit">Shared with #1 · MAG FROM</span></label>`
-    : field("windDirectionDeg", "Wind Direction FROM (deg)", windNote) + field("windSpeedKt", "Wind Speed (kt)", "");
+  // Wind (0.1.7): no group; the lead form keeps the hidden calm inputs inside group 1.
+  const wind = follower ? "" : CALM_WIND_INPUTS;
   return `<div class="section-head"><div class="bdp-tab-head"><h2 id="bdp-title-${number}">BDP #${number}</h2><p class="bdp-tab-note">${BDP_TAB_NOTE}</p></div></div>`
-    + group("Target Elevation/Bomb type", field("targetElevationMslFt", "Target Elevation (ft MSL)", targetNote, { follower }) + bomb)
-    + group("Wind", wind)
+    + group("Target Elevation/Bomb type", field("targetElevationMslFt", "Target Elevation (ft MSL)", targetNote, { follower }) + bomb + wind)
     + (iaa ? group("IAA", iaaFieldMarkup({ follower })) : "")
     + group("BDP Profile", bdpProfileFieldsMarkup({ angleOff, follower }), { full: true })
     + group("Roll-in Turn", rollInTurnFieldsMarkup({ follower }))
