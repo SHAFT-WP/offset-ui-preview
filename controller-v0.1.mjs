@@ -68,7 +68,7 @@ import { POPUP_BDP_APPROACH_V0_1, popupApproachInBdpFrame } from "./AG/bombing/p
 // Cache token: panel 0.4.0 adds the Common Text / Size / Reset toolbar to each Full BDP panel.
 import { bdpDiagramsMarkup, bdpFlightSelection, bdpFlightViewWindow, cancelBdpDiagramRender, clearBdpDiagrams, renderBdpDiagrams } from "./AG/bombing/bomb-delivery-planner/view/bdp-diagrams-panel-v0.1.mjs?v=0.18.0";
 
-import { buildOffsetHudAircraft, offsetHudGridStep } from "./AG/bombing/offset-bombing/view/offset-hud-scene-v0.1.mjs?v=0.1.4";
+import { buildOffsetHudAircraft, offsetHudGridStep } from "./AG/bombing/offset-bombing/view/offset-hud-scene-v0.1.mjs?v=0.1.5";
 
 const resultPanel = installResultPanel(document.querySelector('[data-result-panel]'));
 // Legend items and colours come from the Offset Top View (values follow each result).
@@ -1595,7 +1595,7 @@ function offsetHudContext(you = 1, clockSec = topViewTimeSec, { profile = false 
     let cached = hudWorldPaths.get(result);
     const override = popupBdpApproach(number);
     if (!cached || cached.datum !== datum || cached.override !== override) {
-      try { cached = { datum, override, entry: buildOffsetHudAircraft(result, { number, groundElevationMslFt: datum, approachOverride: override }) }; }
+      try { cached = { datum, override, entry: buildOffsetHudAircraft(result, { number, groundElevationMslFt: datum, approachOverride: override, assumeTransition: !POPUP_MODE }) }; }
       catch (error) { cached = { datum, override, entry: null }; }
       hudWorldPaths.set(result, cached);
     }
@@ -1639,13 +1639,11 @@ function popupBdpApproach(number) {
   }
   return popupBdpApproaches.get(popup);
 }
-// The 3D / HUD play window (owner 2026-11-06, "재생구간은 오프셋 전 10초전으로 셋팅. 스타트 포인트는 오프셋 전 5초전.
-// 전기치 중 오프셋 타임 가장 빠른 기체 기준이야(선택된 기체 중에)"): of the aircraft shown (#1–#4 buttons), the earliest
-// Offset Point (start of the Offset Turn) on the IP clock. The play bar starts 10 s before it; Play from off or the end
-// and the view at rest start 5 s before it. Not before the IP. Replaces POP-UP 3D from the IP (2026-11-01), the HUD from
-// the IP (2026-11-03) and the 3D at Pop −3 s / Roll-in −3 s.
-const OFFSET_WINDOW_BEFORE_SEC = 10;
-const OFFSET_START_BEFORE_SEC = 5;
+// The 3D / HUD play window (owner 2026-12-03, "IP부터 재생 시간을 0S 해보자"): from the IP (0 s, or the VRP's negative time when a VRP is
+// beyond its own IP: earliestPathStartClockSec) to 1 s after the SEM's end. Play from off or from the end and the view at rest start
+// at the IP too. Replaces the window of owner 2026-11-06 (the play bar 10 s and Play / the view 5 s before the earliest Offset Point
+// of the aircraft shown), which replaced the IP start of 2026-11-01 / 2026-11-03. An aircraft with no path before its Roll-in (no
+// transition to fly) is absent from the 3D until its Roll-in; its HUD plays from there.
 function offsetPointClockSecOf(number) {
   try {
     const legs = timelineOf(flightResultOf(number)).legs;
@@ -1653,32 +1651,17 @@ function offsetPointClockSecOf(number) {
     return Number.isFinite(leg?.startSec) ? leg.startSec : null;
   } catch (_) { return null; }
 }
-// An aircraft without the Offset → Roll-in altitude transition (ordinary Offset, unequal altitudes) has no path before its
-// Roll-in: its Offset Point is not flown in the views and does not count.
-function earliestOffsetClockSec() {
-  const times = shownAircraft.visible().filter((n) => !missingTransitionOf(n)).map(offsetPointClockSecOf).filter(Number.isFinite);
-  return times.length ? Math.min(...times) : null;
-}
 function shownKey() { return shownAircraft.visible().join(","); }
 function missingTransitionOf(number) {
   try {
     const result = flightResultOf(number);
-    return !popupBdpApproach(number) && Math.abs(result.resolved.offsetAltitudeMslFt - result.profile.public.resolvedInitialAltitudeMslFt) > 1;
+    if (popupBdpApproach(number) || !(Math.abs(result.resolved.offsetAltitudeMslFt - result.profile.public.resolvedInitialAltitudeMslFt) > 1)) return false;
+    // Offset page (scene 0.1.5): the Design's constant climb / descent fills the gap when the Approach is longer than 3 s; POP-UP has its own.
+    return POPUP_MODE || !(result.timing?.approachSec - 3 > 0);
   } catch (_) { return false; }
 }
-// kind "hud": the cockpit of an aircraft without a path before its Roll-in starts at its Roll-in. The 3D shows the
-// Flight: it keeps the earliest Offset of the others.
-function offsetClockBefore(number, beforeSec, kind) {
-  const missing = missingTransitionOf(number);
-  const floor = earliestPathStartClockSec();
-  const roll = Math.max(floor, rollInClockSecOf(number) ?? 0);
-  if (kind === "hud" && missing) return roll;
-  const offset = earliestOffsetClockSec();
-  if (Number.isFinite(offset)) return Math.max(floor, offset - beforeSec);
-  return missing ? roll : floor;
-}
 // Where the shown aircraft's paths start on the IP clock (owner 2026-11-11, own IP rule): 0, or earlier when a VRP is
-// beyond its own IP. Aircraft without the Offset → Roll-in transition do not count (as for earliestOffsetClockSec).
+// beyond its own IP. Aircraft without a path before their Roll-in do not count.
 function earliestPathStartClockSec() {
   let start = 0;
   shownAircraft.visible().filter((n) => !missingTransitionOf(n)).forEach((n) => {
@@ -1686,20 +1669,22 @@ function earliestPathStartClockSec() {
   });
   return start;
 }
-// Where Play from off or the end starts, and the view at rest: the earliest Offset −5 s.
-function threeDStartClockSec(number) { return offsetClockBefore(number, OFFSET_START_BEFORE_SEC, "3d"); }
-function hudStartClockSec(number) { return offsetClockBefore(number, OFFSET_START_BEFORE_SEC, "hud"); }
-// The play bar's start: the earliest Offset −10 s.
-function flightWindowStartClockSec(number, kind) { return offsetClockBefore(number, OFFSET_WINDOW_BEFORE_SEC, kind); }
+// Where Play from off or the end starts, and the view at rest: the IP (the HUD of an aircraft with no path before its Roll-in: there).
+function threeDStartClockSec() { return earliestPathStartClockSec(); }
+function hudStartClockSec(number) {
+  return missingTransitionOf(number) ? Math.max(earliestPathStartClockSec(), rollInClockSecOf(number) ?? 0) : earliestPathStartClockSec();
+}
+// The play bar's start: the IP.
+function flightWindowStartClockSec() { return earliestPathStartClockSec(); }
 // The host's key points on this aircraft's 3D / HUD play bars, in seconds from its Roll-in Point: its own Offset Point
-// and Pop Point, and the start (earliest Offset −5 s) in place of Roll-in −3 s.
+// and Pop Point, and the start (the IP) in place of Roll-in −3 s.
 function flightKeyPointsOf(number) {
   const roll = rollInClockSecOf(number);
   if (!Number.isFinite(roll)) return null;
   const points = [];
-  // One row serves both dials: the 3D's start (the HUD of an aircraft without a path before its Roll-in starts there).
+  // One row serves both dials: the start, the IP (the HUD of an aircraft without a path before its Roll-in plays from its Roll-in).
   const start = threeDStartClockSec(number);
-  if (Number.isFinite(start) && Number.isFinite(earliestOffsetClockSec())) points.push({ key: "start", label: `Offset −${OFFSET_START_BEFORE_SEC} s`, t: start - roll });
+  if (Number.isFinite(start)) points.push({ key: "start", label: "IP", t: start - roll });
   const own = offsetPointClockSecOf(number);
   if (Number.isFinite(own) && !missingTransitionOf(number)) points.push({ key: "offset", label: "Offset", t: own - roll });
   const approach = popupBdpApproach(number);

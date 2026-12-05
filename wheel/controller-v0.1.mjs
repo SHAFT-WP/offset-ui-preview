@@ -5,7 +5,7 @@
 // values stay in Wheel: nothing here reads or writes the Offset, BOX or Wheel-BOX page's state.
 import {
   WHEEL_ATTACK_FLIGHT_DEFAULT_STATE, WHEEL_ATTACK_FLIGHT_DEFAULT_VALUES, WHEEL_ATTACK_FLIGHT_V0_1, wheelAttackFlightDefaultFollower, wheelAttackFlightDefaultLead,
-} from "../AG/bombing/wheel-attack/wheel-attack-flight-v0.1.mjs?v=0.1.0";
+} from "../AG/bombing/wheel-attack/wheel-attack-flight-v0.1.mjs?v=0.1.1";
 import { createCalculationScheduler, createWorkerTransport } from "../common/calculation/calculation-client-v0.1.mjs?v=0.1.1";
 import { WEAPON_DATABASE_V0_1 } from "../AG/bombing/bomb-delivery-planner/weapon-data-v0.1.mjs";
 import {
@@ -35,7 +35,7 @@ import { mountBmsDtcRunInPanel } from "../shared/bms-dtc-run-in-panel-v0.1.mjs?v
 // (no Formation position); the Angle-Off and the Wheel Radius are the BE's (shown solved, never typed).
 export const WHEEL_PAGE_CONTROLLER_V0_1 = Object.freeze({ id: "wheel-page-controller-v0.1", version: "0.1.0", flight: WHEEL_ATTACK_FLIGHT_V0_1.version });
 
-const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-attack-flight-worker-v0.1.mjs?v=0.1.1", import.meta.url);
+const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-attack-flight-worker-v0.1.mjs?v=0.1.2", import.meta.url);
 // The Wheel page's own record (the Wheel-BOX page keeps `bombing-v2-wheel-work`).
 const SAVE_KEY = "bombing-v2-wheel-attack-work";
 const SAVE_SCHEMA = 1;
@@ -104,7 +104,7 @@ function mirror(source) {
 function syncToggles() {
   syncLockButtons(lead.locks, app);
   syncLinkButtons(app, lead.state);
-  syncSemChoices(app, { semEnd: lead.values.semEnd ?? "LEVEL", semTurnType: lead.values.semTurnType ?? "LEVEL" });
+  syncSemChoices(app, { semEnd: lead.values.semEnd ?? "CLIMB", semTurnType: lead.values.semTurnType ?? "LEVEL" });
   $("#lock-count").textContent = `LOCK ${Object.values(lead.locks ?? {}).filter(Boolean).length}`;
 }
 

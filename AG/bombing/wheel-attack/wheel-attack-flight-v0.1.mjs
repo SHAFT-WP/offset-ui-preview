@@ -23,7 +23,7 @@ import {
 // Pure: no DOM, window, storage or FE import; the input is never mutated; the same input gives the same output.
 export const WHEEL_ATTACK_FLIGHT_V0_1 = Object.freeze({
   id: "wheel-attack-flight-v0.1",
-  version: "0.1.0",
+  version: "0.1.1",
   status: "work",
   schemaVersion: 1,
   components: Object.freeze({ wheelComposition: WHEEL_ATTACK_BE_MODEL_V0_1.version }),
@@ -32,6 +32,8 @@ export const WHEEL_ATTACK_FLIGHT_V0_1 = Object.freeze({
 // Defaults of a new Wheel aircraft (the page's Default and each Tab Default return to these): BOX's BDP values (one
 // BDP list; Initial Speed 350 KCAS, Rev0.4's) and the Wheel's: Attack Heading 000 (the V2 pages'), RIGHT and four
 // aircraft (Rev0.4).
+// 0.1.1 (2026-12-05, owner "Wheel과 Box는 기본이 CSEM이 되게"): a new aircraft's SEM End is CLIMB (CSEM), as Wheel-BOX's;
+// the Design tab's Roll-in entry is decided at the first abeam after it. A saved record keeps its SEM End.
 export const WHEEL_ATTACK_FLIGHT_DEFAULT_VALUES = Object.freeze({
   weaponId: "M82",
   targetElevationMslFt: 31,
@@ -49,7 +51,7 @@ export const WHEEL_ATTACK_FLIGHT_DEFAULT_VALUES = Object.freeze({
   rollInRollRateDegSec: ROLL_IN_ONSET_DEFAULTS.rollInRollRateDegSec,
   rollOutRollRateDegSec: ROLL_IN_ONSET_DEFAULTS.rollOutRollRateDegSec,
   gOnsetRateGSec: ROLL_IN_ONSET_DEFAULTS.gOnsetRateGSec,
-  semEnd: "LEVEL",
+  semEnd: "CLIMB",
   csemTargetFpaDeg: 30,
   recoveryG: 5,
   gOnsetTimeSec: 2,

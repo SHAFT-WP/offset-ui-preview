@@ -33,9 +33,11 @@ import { formationTrueBearingDeg } from "../../../flight/flight-bombing-tactics/
 // earlier 90°). Input schemaVersion 2; the page converts a record saved with tail bearings once (90 - bearing).
 // 0.3.2 (2026-11-02, owner, later the same day): no follower is ahead of its reference aircraft's abeam line ("1번기 보다
 // 앞으로 나가는 편대기는 없으므로 음수 값은 기각"): the bearing is 0…90°; a negative one fails that aircraft with the reason.
+// 0.3.3 (2026-12-05, owner "Wheel과 Box는 기본이 CSEM이 되게"): a new aircraft's SEM End is CLIMB (CSEM). A saved record
+// keeps its SEM End.
 export const BOX_FLIGHT_V0_1 = Object.freeze({
   id: "box-flight-v0.1",
-  version: "0.3.2",
+  version: "0.3.3",
   status: "work",
   schemaVersion: 2,
   components: Object.freeze({ boxComposition: BOX_V2_COMPOSITION_MODEL_V0_4.version }),
@@ -62,7 +64,7 @@ export const BOX_FLIGHT_DEFAULT_VALUES = Object.freeze({
   rollInRollRateDegSec: ROLL_IN_ONSET_DEFAULTS.rollInRollRateDegSec,
   rollOutRollRateDegSec: ROLL_IN_ONSET_DEFAULTS.rollOutRollRateDegSec,
   gOnsetRateGSec: ROLL_IN_ONSET_DEFAULTS.gOnsetRateGSec,
-  semEnd: "LEVEL",
+  semEnd: "CLIMB",
   csemTargetFpaDeg: 30,
   recoveryG: 5,
   gOnsetTimeSec: 2,
