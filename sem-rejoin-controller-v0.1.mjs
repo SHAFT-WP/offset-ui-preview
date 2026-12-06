@@ -189,6 +189,7 @@ export function mountSemRejoin({ offsetUi, inputSection, centerHost, getEditAirc
     if (!message.output) {
       lastError = message.error ?? "no result";
       output = null;
+      offsetUi.setSemRejoinAnswer?.(null);
       evaluation = null;
       renderAll();
       return;
@@ -201,6 +202,8 @@ export function mountSemRejoin({ offsetUi, inputSection, centerHost, getEditAirc
     }
     output = message.output;
     plan = output.nextPlan;
+    // The BDP 3D Profile / HUD carry this answer's maneuvers on past the SEM (owner 2026-12-06).
+    offsetUi.setSemRejoinAnswer?.(output);
     // A drawn / added row becomes the selection, so the next draw continues from it.
     const added = (output.editResults ?? []).filter((result) => result.added?.length).at(-1);
     if (added) selected = { aircraft: added.aircraft, rowId: added.added.at(-1) };
@@ -268,11 +271,17 @@ export function mountSemRejoin({ offsetUi, inputSection, centerHost, getEditAirc
     if (!answer) return;
     upstream = semRejoinUpstreamView({ flightInput: answer.input, flightOutput: answer.output });
     dirty = true;
-    // One logical request per Offset revision, now if the panel is open, else on its next opening.
-    if (active) {
+    // The last answer was for the earlier Offset answer: not carried on the 3D / HUD any more.
+    offsetUi.setSemRejoinAnswer?.(null);
+    // One logical request per Offset revision, now if the panel is open, else on its next opening; 2026-12-06: also now
+    // when the plan holds maneuvers, so the BDP 3D / HUD can carry them past the SEM without the panel open.
+    if (active || planHasRows()) {
       dirty = false;
       scheduler.immediate(null);
     }
+  }
+  function planHasRows() {
+    return Object.values(plan?.aircraft ?? {}).some((entry) => Array.isArray(entry?.rows) && entry.rows.length > 0);
   }
   offsetUi.onFlightAnswer(takeAnswer);
   takeAnswer(offsetUi.flightAnswer());

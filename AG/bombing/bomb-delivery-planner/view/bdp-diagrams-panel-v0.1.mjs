@@ -2,9 +2,9 @@ import { BDP_PROFILE_VIEW_V0_2, bdpProfileTitle, renderBdpProfileView } from "./
 import { BDP_TOP_VIEW_V0_2, bdpTopViewTitle, renderBdpTopView } from "./bdp-top-view-v0.2.mjs?v=0.2.12";
 import { installSvgViewControls, svgViewControlsMarkup } from "../../../../common/diagram/svg-view-controls-v0.1.mjs?v=0.1.0";
 import { installSvgLegend } from "../../../../common/diagram/svg-legend-v0.1.mjs?v=0.1.1";
-import { BDP_FLIGHT_PATH_V0_1, buildBdpFlightPath } from "./bdp-flight-path-v0.1.mjs?v=0.1.6";
-import { BDP_3D_VIEW_V0_1, bdp3dDefaultOrbit, bdp3dGestureInit, bdp3dGestureStep, renderBdp3dView, zoomAbout } from "./bdp-3d-view-v0.1.mjs?v=0.1.28";
-import { BDP_HUD_VIEW_V0_1, hudLookIsForward, renderBdpHudView, stepHudLook } from "./bdp-hud-view-v0.1.mjs?v=0.1.18";
+import { BDP_FLIGHT_PATH_V0_1, buildBdpFlightPath } from "./bdp-flight-path-v0.1.mjs?v=0.1.7";
+import { BDP_3D_VIEW_V0_1, bdp3dDefaultOrbit, bdp3dGestureInit, bdp3dGestureStep, renderBdp3dView, zoomAbout } from "./bdp-3d-view-v0.1.mjs?v=0.1.29";
+import { BDP_HUD_VIEW_V0_1, hudLookIsForward, renderBdpHudView, stepHudLook } from "./bdp-hud-view-v0.1.mjs?v=0.1.19";
 import { bdpViewTitle } from "./bdp-view-style-v0.1.mjs";
 
 // Full BDP diagrams panel — BDP-owned presentation reused by every BE that embeds a BDP input tab
@@ -103,7 +103,10 @@ export const BDP_DIAGRAMS_PANEL_V0_1 = Object.freeze({
   // same group in the HUD View: one selection per panel for both. The 3D draws every chosen aircraft's approach by leg from its IP
   // (3D 0.1.27); the HUD draws the chosen others in its Flight; `bdpFlightSelection(container)` gives the host the chosen numbers
   // (null: all) and a `bdp-fleet-select` event says when they change (the Offset HUD play bar spans them).
-  version: "0.18.0",
+  // 0.19.0 (owner 2026-12-06): the HUD's mouse look without a toggle — a left-button drag turns the view, the release
+  // brings it back at the Return speed (0.17.0's Mouse look button, stay and double-click are gone); the host's `after`
+  // (the flight after the SEM, flight path 0.1.7) is passed to the flight path; 3D 0.1.29 (the path ahead of t light).
+  version: "0.19.0",
   views: Object.freeze([BDP_TOP_VIEW_V0_2.id, BDP_PROFILE_VIEW_V0_2.id, BDP_3D_VIEW_V0_1.id, BDP_HUD_VIEW_V0_1.id]),
 });
 
@@ -200,9 +203,8 @@ function flightViewsMarkup({ aircraftNumber, threeDTitle, hudTitle, hudTimeMarku
     + `<span class="diagram-control-label">FOV</span><select data-bdp-hud="fov" style="${CONTROL_STYLE};width:auto" aria-label="Screen vertical field of view">${fov}</select>`
     + `<button class="capture-button view-toggle" type="button" data-bdp-hud="aoa" aria-pressed="${d.aoa}">AOA: ${d.aoa ? "On" : "Off"}</button>`
     + `<button class="capture-button view-toggle" type="button" data-bdp-hud="fpm-path" aria-pressed="${d.fpmPath}">FPM path: ${d.fpmPath ? "On" : "Off"}</button>`
-    + `<button class="capture-button view-toggle" type="button" data-bdp-hud="mouse-look" aria-pressed="false" title="While On, drag on the HUD to look around; double-click to come back to the HUD">Mouse look: Off</button>`
     + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Pan <select data-bdp-hud="pan-speed" style="${CONTROL_STYLE};width:auto" aria-label="PAD LOCK pan speed toward TGT / WM" title="PAD LOCK: how fast the view turns toward TGT / WM while held">${gazeSpeedOptions()}</select></label>`
-    + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Return <select data-bdp-hud="return-speed" style="${CONTROL_STYLE};width:auto" aria-label="Return speed to the HUD" title="How fast the view comes back to the HUD when PAD LOCK is released (or on a double-click after Mouse look)">${gazeSpeedOptions()}</select></label>`
+    + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Return <select data-bdp-hud="return-speed" style="${CONTROL_STYLE};width:auto" aria-label="Return speed to the HUD" title="How fast the view comes back to the HUD when PAD LOCK or a mouse drag on the HUD is released">${gazeSpeedOptions()}</select></label>`
     + `<label class="diagram-control-label" style="display:inline-flex;align-items:center;gap:6px">Aircraft <select data-bdp-hud="aircraft-scale" style="${CONTROL_STYLE};width:auto" aria-label="HUD aircraft size (times actual)" title="Size of the other aircraft seen from the cockpit. Auto enlarges a far aircraft so it stays visible; N× is N times the real F-16."><option value="auto" selected>Auto</option>${HUD_AIRCRAFT_SCALES.map((value) => `<option value="${value}">${value}×</option>`).join("")}</select></label>`
     + `</div></div>`
     + `<div class="bdp-diagram-canvas bdp-flight-canvas"><svg class="bdp-hud-svg" viewBox="0 0 ${wh} ${hh}" role="img" aria-label="${th}"></svg></div>`
@@ -462,7 +464,7 @@ function flightState(container) {
   if (!state) {
     state = { hudContext: null, fleetPick: null, observer: "you", pair: null, lockTarget: null, lockOwner: null, path: null, timeSec: null, orbit: null, zoom3d: 1, aircraftScale: null, bankLineScale: BANK_LINE_DEFAULT, pan3d: { x: 0, y: 0 }, panHint: false, resetGesture: null, hudZoom: 1, progressDeg: 0, holding: false, frame: 0, lastFrame: null,
       // The HUD gaze (0.17.0): the look from the HUD centre; locked on the PAD LOCK target; returning to the HUD.
-      look: { yawDeg: 0, pitchDeg: 0 }, locked: false, returning: false, gazeLook: null, mouseLook: false, lookDrag: null };
+      look: { yawDeg: 0, pitchDeg: 0 }, locked: false, returning: false, gazeLook: null, lookDrag: null };
     flightStates.set(container, state);
   }
   return state;
@@ -666,7 +668,7 @@ function drawHudFrame(container, scope) {
 const hudTime = (state) => (Number.isFinite(state.timeSec) ? state.timeSec : BDP_FLIGHT_PATH_V0_1.hudStartSec);
 
 // While held, the gaze turns toward the selected target at the Pan speed (60°/s at 1×) and then stays locked on it;
-// released (or a double-click after Mouse look) it comes back to the HUD at the Return speed (0.17.0; it was immediate).
+// released (or a mouse drag on the HUD let go, 0.19.0) it comes back to the HUD at the Return speed (0.17.0; it was immediate).
 // One animation frame loop per container runs only while held or coming back.
 function padlockFrame(container, scope, now) {
   const state = flightState(container);
@@ -893,20 +895,24 @@ function installFlightControls(container, scope) {
     button.addEventListener('contextmenu', event => event.preventDefault());
   }
   container.querySelectorAll('[data-hud-observer]').forEach(button => button.addEventListener('click', () => { stop(); state.observer = button.dataset.hudObserver; drawHud(container, scope); }));
-  // Mouse look (0.17.0): while On, a drag on the HUD turns the view with the pointer — the scene moves one screen pixel
-  // per pixel (the current FOV over the HUD's height) — and the view stays where it is left; a double-click brings it
-  // back at the Return speed. Not while PAD LOCK is held. Only the drag area takes the touch while On.
+  // Mouse look (0.19.0, owner 2026-12-06, "왼쪽 마우스로 클릭한채로 커서를 움직이면 시야변경 클릭을 풀면 원래 화면으로"): a
+  // left-button drag on the HUD (mouse or pen) turns the view with the pointer — the scene moves one screen pixel per
+  // pixel (the current FOV over the HUD's height) — and on release the view comes back to the HUD at the Return speed.
+  // No toggle (0.17.0's `Mouse look: On / Off`, its stay and double-click are gone). Not while PAD LOCK is held. A touch
+  // drag still scrolls the page.
   const svgHud = container.querySelector('[data-bdp-diagram="hud"] svg.bdp-hud-svg');
-  const lookButton = container.querySelector('[data-bdp-hud="mouse-look"]');
-  const applyMouseLook = () => {
-    setAttr(lookButton, 'aria-pressed', String(state.mouseLook));
-    setText(lookButton, `Mouse look: ${state.mouseLook ? 'On' : 'Off'}`);
-    if (svgHud) { svgHud.style.cursor = state.mouseLook ? 'grab' : ''; svgHud.style.touchAction = state.mouseLook ? 'none' : ''; svgHud.style.userSelect = state.mouseLook ? 'none' : ''; }
+  if (svgHud) { svgHud.style.cursor = 'grab'; svgHud.style.userSelect = 'none'; }
+  const lookBack = () => {
+    state.lookDrag = null;
+    if (svgHud) svgHud.style.cursor = 'grab';
+    if (state.holding) return;
+    state.returning = !hudLookIsForward(state.look);
+    if (state.returning) runGaze(container, scope);
   };
-  lookButton?.addEventListener('click', () => { state.mouseLook = !state.mouseLook; state.lookDrag = null; applyMouseLook(); });
+  state.lookBack = lookBack;
   let lookQueued = false;
   svgHud?.addEventListener('pointerdown', event => {
-    if (!state.mouseLook || state.holding || event.button !== 0 || svgHud.dataset.available !== 'true') return;
+    if (state.holding || event.button !== 0 || event.pointerType === 'touch' || svgHud.dataset.available !== 'true') return;
     event.preventDefault();
     try { svgHud.setPointerCapture(event.pointerId); } catch {}
     state.returning = false;
@@ -925,21 +931,13 @@ function installFlightControls(container, scope) {
   });
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) svgHud?.addEventListener(name, event => {
     if (state.lookDrag?.id !== event.pointerId) return;
-    state.lookDrag = null;
-    if (svgHud) svgHud.style.cursor = state.mouseLook ? 'grab' : '';
-  });
-  svgHud?.addEventListener('dblclick', event => {
-    if (!state.mouseLook || state.holding) return;
-    event.preventDefault();
-    state.lookDrag = null;
-    state.returning = !hudLookIsForward(state.look);
-    if (state.returning) runGaze(container, scope);
+    lookBack();
   });
   container.querySelector('[data-hud-pair]')?.addEventListener('change', event => { const number = Number(event.target.value); stop(); state.pair = number; drawHud(container, scope); });
   container.querySelector('[data-bdp-diagram="hud"]')?.addEventListener('toggle', event => { if (!event.currentTarget.open) stop(); });
   // A lost focus, a hidden page or any closed section cannot show PAD LOCK's release or a drag's end, so they let go of
-  // both; a free look the user left stays where it is (0.17.0). Closing the HUD panel itself resets it, above.
-  const letGo = () => { state.lookDrag = null; if (state.holding) release(); };
+  // both and the view comes back (0.19.0). Closing the HUD panel itself resets it, above.
+  const letGo = () => { if (state.lookDrag) lookBack(); if (state.holding) release(); };
   window.addEventListener('blur', letGo);
   document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
   container.addEventListener('toggle', event => { if (event.target instanceof HTMLDetailsElement && !event.target.open) letGo(); }, true);
@@ -951,9 +949,10 @@ function prepareFlightViews(container, bdpResult, flightView, progressive = fals
   if (!panels) return false;
   const scope = container.dataset.bdpScope || "bdp";
   const state = flightState(container);
-  const pathOptions = { rollDirection: flightView?.rollDirection, approach: flightView?.approach ?? null, startSec: flightView?.startSec };
-  // 0.12.3 (Play speed): the same approach array as last time is not stringified again (hundreds of points a frame).
-  const sameApproach = state.pathOptions && state.pathOptions.approach === pathOptions.approach
+  const pathOptions = { rollDirection: flightView?.rollDirection, approach: flightView?.approach ?? null, startSec: flightView?.startSec, after: flightView?.after ?? null };
+  // 0.12.3 (Play speed): the same approach array as last time is not stringified again (hundreds of points a frame);
+  // 0.19.0: the same for the host's path after the SEM (`after`).
+  const sameApproach = state.pathOptions && state.pathOptions.approach === pathOptions.approach && state.pathOptions.after === pathOptions.after
     && state.pathOptions.rollDirection === pathOptions.rollDirection && state.pathOptions.startSec === pathOptions.startSec;
   const pathKey = sameApproach ? state.pathKey : JSON.stringify(pathOptions);
   state.pathOptions = pathOptions;

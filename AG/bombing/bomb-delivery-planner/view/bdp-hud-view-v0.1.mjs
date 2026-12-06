@@ -1,6 +1,6 @@
 import { svgNode } from "../../../../common/diagram/svg-primitives-v0.1.mjs?v=0.1.6";
-import { BDP_FLIGHT_PATH_V0_1, aircraftAxes, flightStateAt, hudAoaDeg } from "./bdp-flight-path-v0.1.mjs?v=0.1.6";
-import { bdpCanvasLayer, renderBdp3dView } from "./bdp-3d-view-v0.1.mjs?v=0.1.28";
+import { BDP_FLIGHT_PATH_V0_1, aircraftAxes, flightStateAt, hudAoaDeg } from "./bdp-flight-path-v0.1.mjs?v=0.1.7";
+import { bdpCanvasLayer, renderBdp3dView } from "./bdp-3d-view-v0.1.mjs?v=0.1.29";
 
 // BDP HUD view v0.1 (owner 2026-10-15, BDP update R6; plan §4.6; research viewer SPEC §5.3 in SVG). A first-person
 // view from the aircraft of a BDP flight path at time t: an F-16-style HUD square of `hudSizeDeg` (default 14°,
@@ -41,7 +41,9 @@ export const BDP_HUD_VIEW_V0_1 = Object.freeze({
   // the padlock's pan and return at the host's rates, stepHudLook): `padlockActive` shows the PAD LOCK readout and
   // `lockOnTarget` holds the view on the gaze target exactly; the result's `gazeLook` is that target's look now. Without
   // `look` the padlock is `gazeProgressDeg` toward the target as before.
-  version: "0.1.18",
+  // 0.1.19 (2026-12-06): no change of its own; it loads 3D 0.1.29 and flight path 0.1.7 (the release-to-return mouse
+  // look is the diagrams panel's, 0.19.0).
+  version: "0.1.19",
   fovLimitsDeg: Object.freeze([5, 150]),
   canvas: Object.freeze({ width: 720, height: 540 }),
   ladderStepDeg: 5,

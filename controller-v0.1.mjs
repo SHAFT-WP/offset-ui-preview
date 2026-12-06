@@ -66,9 +66,10 @@ import {
 } from "./popup-page-v0.1.mjs?v=0.1.7";
 import { POPUP_BDP_APPROACH_V0_1, popupApproachInBdpFrame } from "./AG/bombing/popup/view/popup-bdp-approach-v0.1.mjs?v=0.1.0";
 // Cache token: panel 0.4.0 adds the Common Text / Size / Reset toolbar to each Full BDP panel.
-import { bdpDiagramsMarkup, bdpFlightSelection, bdpFlightViewWindow, cancelBdpDiagramRender, clearBdpDiagrams, renderBdpDiagrams } from "./AG/bombing/bomb-delivery-planner/view/bdp-diagrams-panel-v0.1.mjs?v=0.18.0";
+import { bdpDiagramsMarkup, bdpFlightSelection, bdpFlightViewWindow, cancelBdpDiagramRender, clearBdpDiagrams, renderBdpDiagrams } from "./AG/bombing/bomb-delivery-planner/view/bdp-diagrams-panel-v0.1.mjs?v=0.19.0";
 
-import { buildOffsetHudAircraft, offsetHudGridStep } from "./AG/bombing/offset-bombing/view/offset-hud-scene-v0.1.mjs?v=0.1.6";
+import { buildOffsetHudAircraft, offsetHudGridStep } from "./AG/bombing/offset-bombing/view/offset-hud-scene-v0.1.mjs?v=0.1.7";
+import { semRejoinAfterInBdpFrame } from "./AG/bombing/offset-bombing/sem-rejoin/view/sem-rejoin-bdp-path-v0.1.mjs?v=0.1.0";
 
 const resultPanel = installResultPanel(document.querySelector('[data-result-panel]'));
 // Legend items and colours come from the Offset Top View (values follow each result).
@@ -1582,6 +1583,25 @@ function bdpDiagramsContainer(number) {
   return found;
 }
 
+// SEM & Rejoin after the SEM (owner 2026-12-06, "3D VIEW를 SEM TAB에서 구한 것 까지 확장"): the S&R controller gives its
+// last answer for the current Offset answer (offsetIndexUi.setSemRejoinAnswer); each aircraft's flown S&R maneuvers are
+// placed in its BDP flight-path frame once per (result, answer) and carried on the 3D Profile / HUD path after the SEM.
+let semRejoinAnswer = null;
+const semRejoinAfters = new WeakMap();
+function semRejoinAfterOf(number) {
+  const result = flightResultOf(number);
+  const entry = semRejoinAnswer?.aircraft?.[number];
+  if (!result || !entry) return null;
+  let byNumber = semRejoinAfters.get(semRejoinAnswer);
+  if (!byNumber) semRejoinAfters.set(semRejoinAnswer, byNumber = new Map());
+  const cached = byNumber.get(number);
+  if (cached && cached.result === result) return cached.after;
+  let after = null;
+  try { after = semRejoinAfterInBdpFrame(result, entry); } catch (_) { after = null; }
+  byNumber.set(number, { result, after });
+  return after;
+}
+
 // One cached world-space flight per result, used by the BDP 3D Profile / HUD View Flight context (observer tabs, fleet).
 // The separate whole-flight "Offset HUD View" under the Top View was removed (owner 2026-11-11: redundant with the
 // BDP #n HUD View).
@@ -1594,9 +1614,10 @@ function offsetHudContext(you = 1, clockSec = topViewTimeSec, { profile = false 
     if (!result) continue;
     let cached = hudWorldPaths.get(result);
     const override = popupBdpApproach(number);
-    if (!cached || cached.datum !== datum || cached.override !== override) {
-      try { cached = { datum, override, entry: buildOffsetHudAircraft(result, { number, groundElevationMslFt: datum, approachOverride: override, assumeTransition: !POPUP_MODE }) }; }
-      catch (error) { cached = { datum, override, entry: null }; }
+    const after = semRejoinAfterOf(number);
+    if (!cached || cached.datum !== datum || cached.override !== override || cached.after !== after) {
+      try { cached = { datum, override, after, entry: buildOffsetHudAircraft(result, { number, groundElevationMslFt: datum, approachOverride: override, assumeTransition: !POPUP_MODE, after }) }; }
+      catch (error) { cached = { datum, override, after, entry: null }; }
       hudWorldPaths.set(result, cached);
     }
     if (cached.entry) aircraft.push(cached.entry);
@@ -1804,7 +1825,7 @@ function refreshBdpDiagrams(number) {
       // 2026-10-15 (owner R6): 3D Profile and HUD View on the same clock (seconds from the Roll-in Point).
       // 2026-10-18 (owner handoff §3.1): the real approach before the Roll-in Point (the HUD starts at Roll-in −3 s).
       flightView: { playing: clockPlaying, hudContext: { ...offsetHudContext(number, topViewTimeSec, { profile: true }), holdObserverEnd: hudTimelineMerged(number) }, rollDirection: result.geometry.direction.rollDirection, timeSec: dialTimeFromRollIn(result),
-        ...(popupBdpApproach(number) ?? { approach: hudApproachOf(result) }), keyPoints: flightKeyPointsOf(number) },
+        ...(popupBdpApproach(number) ?? { approach: hudApproachOf(result) }), after: semRejoinAfterOf(number), keyPoints: flightKeyPointsOf(number) },
     });
     const hudDial = target.container.querySelector(`[data-time-dial="hud-${number}"]`);
     linkFleetSelection(target.container, number);
@@ -3662,6 +3683,13 @@ export const offsetIndexUi = Object.freeze({
   registerSaveExtension(name, extension) { saveExtensions.set(name, extension); },
   savedExtension: (name) => loadedSave?.record?.[name] ?? null,
   onFlightDefaults(listener) { flightDefaultsListeners.add(listener); },
+  // SEM & Rejoin's last answer for the current Flight answer (null: none), carried on the BDP 3D / HUD path after the
+  // SEM (owner 2026-12-06); the BDP views redraw when it changes.
+  setSemRejoinAnswer(answer) {
+    if (answer === semRejoinAnswer) return;
+    semRejoinAnswer = answer ?? null;
+    [1, 2, 3, 4].forEach((number) => refreshBdpDiagrams(number));
+  },
   // BMS mission (2026-11-12, plan S7 / S8): #1's Tab Default (tab key; "reference" for the tab with the Reference
   // Point), the save file name suffix, and the moment every edit sent has its answer.
   onLeadTabDefault(listener) { leadTabDefaultListeners.add(listener); },

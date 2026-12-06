@@ -28,7 +28,12 @@ export const BDP_FLIGHT_PATH_V0_1 = Object.freeze({
   // the Roll-in, above the Track Point; Release is then the Roll-in point at the Release height and the Roll-in after
   // it is not flown, so the SEM and the bomb leave from where the aircraft is (before: they jumped up from the Track
   // Point by the height of the missing seconds).
-  version: "0.1.6",
+  // 0.1.7 (owner 2026-12-06, "3D VIEW를 SEM TAB에서 구한 것 까지 확장"): `after` — the host's flown path after the SEM's
+  // end (Offset / POP-UP: the SEM & Rejoin plan), [{ t (s from the Roll-in Point), x, y, z (ft, this frame), headingDeg,
+  // fpaDeg?, bankDeg?, loadFactor?, kcas? }] in time order. From its first sample it replaces the window's end (the SEM's
+  // last second and the level carry); its samples are phase `rejoin` and the window ends at its last one. Without it
+  // the window is as before.
+  version: "0.1.7",
   window: Object.freeze({ startSec: -3, afterSemEndSec: 1 }),
   hudStartSec: -3,
   // HUD angle of attack (research viewer SPEC §5.4, BMS 4.38.1 fit, PROVISIONAL): a + b·G / CAS² (deg, CAS m/s).
@@ -55,7 +60,7 @@ export function hudAoaDeg(loadFactor, casKt) {
 // approach (optional): [{ t (s, ≤ 0, from the Roll-in Point), x, y (ft, this frame), headingDeg, bankDeg,
 // loadFactor, z?, fpaDeg?, kcas? }] in time order. Missing height/FPA/CAS retain the Roll-in values.
 // startSec (optional, negative): the host's pre-Roll-in window; otherwise Roll-in −3 s.
-export function buildBdpFlightPath(result, { rollDirection = "RIGHT", approach = null, startSec = BDP_FLIGHT_PATH_V0_1.window.startSec } = {}) {
+export function buildBdpFlightPath(result, { rollDirection = "RIGHT", approach = null, startSec = BDP_FLIGHT_PATH_V0_1.window.startSec, after = null } = {}) {
   const startT = Number.isFinite(startSec) && startSec < 0 ? startSec : BDP_FLIGHT_PATH_V0_1.window.startSec;
   const pub = result?.public;
   const input = result?.canonicalInputs;
@@ -136,8 +141,10 @@ export function buildBdpFlightPath(result, { rollDirection = "RIGHT", approach =
       semPhase: s.phase,
     });
   });
-  // 0.1.3: the window ends 1 s after the SEM's end (its last sample before the level carry).
-  const endT = cutAtWindowEnd(samples);
+  // 0.1.3: the window ends 1 s after the SEM's end (its last sample before the level carry); 0.1.7: or at the end of
+  // the host's path after the SEM.
+  const afterGiven = afterSamples(after, samples, release.t);
+  const endT = afterGiven.length ? appendAfter(samples, afterGiven) : cutAtWindowEnd(samples);
   const target = { x: side * result.diagnostics.targetTurnSideNm * FT_PER_NM, y: result.diagnostics.targetForwardNm * FT_PER_NM, z: 0 };
   // Aim-off Point: where the Track Point's FPM line meets the Target plane.
   const aimRangeFt = trackPoint.z / Math.tan(diveDeg * DEG);
@@ -246,6 +253,29 @@ function approachSamples(approach, rollIn, startT, rollInTasKt) {
 
 // Cuts the samples 1 s after the SEM's end (in place) and returns that time: on the level carry where it reaches
 // that far, else straight on from the last state (its ground velocity; level when its FPA is 0).
+// 0.1.7: the host's samples after the SEM's end, past Release, in time order, with the missing values from the path's
+// last sample before them.
+function afterSamples(after, samples, releaseT) {
+  if (!Array.isArray(after)) return [];
+  const given = after.filter((a) => [a?.t, a?.x, a?.y, a?.z, a?.headingDeg].every(Number.isFinite) && a.t > releaseT + 1e-9);
+  const out = [];
+  for (const a of given) if (!out.length || a.t > out.at(-1).t + 1e-9) out.push(a);
+  if (!out.length) return [];
+  let base = samples[samples.length - 1];
+  for (const s of samples) if (s.t <= out[0].t + 1e-9) base = s;
+  return out.map((a) => ({
+    t: a.t, x: a.x, y: a.y, z: a.z, headingDeg: a.headingDeg,
+    fpaDeg: Number.isFinite(a.fpaDeg) ? a.fpaDeg : 0, bankDeg: Number.isFinite(a.bankDeg) ? a.bankDeg : 0,
+    loadFactor: Number.isFinite(a.loadFactor) ? a.loadFactor : 1, kcas: Number.isFinite(a.kcas) ? a.kcas : base.kcas,
+    phase: "rejoin",
+  }));
+}
+function appendAfter(samples, after) {
+  while (samples.length > 1 && samples[samples.length - 1].t >= after[0].t - 1e-9) samples.pop();
+  samples.push(...after);
+  return after[after.length - 1].t;
+}
+
 function cutAtWindowEnd(samples) {
   let last = samples.length - 1;
   while (last > 0 && samples[last].semPhase === "level") last -= 1;

@@ -1,5 +1,5 @@
 import { offsetTimeline, offsetApproachInBdpFrame } from './offset-time-path-v0.1.mjs?v=0.1.5';
-import { buildBdpFlightPath, flightStateAt } from '../../bomb-delivery-planner/view/bdp-flight-path-v0.1.mjs?v=0.1.6';
+import { buildBdpFlightPath, flightStateAt } from '../../bomb-delivery-planner/view/bdp-flight-path-v0.1.mjs?v=0.1.7';
 import { tasToCas } from '../../../../common/airspeed/airspeed-v0.1.mjs';
 import { offsetMilClimb } from './offset-mil-climb-v0.1.mjs?v=0.1.0';
 
@@ -16,7 +16,8 @@ import { offsetMilClimb } from './offset-mil-climb-v0.1.mjs?v=0.1.0';
 // model (offset-mil-climb: constant TAS, (T − D)/m from the PW-229 research model) from the Approach start until the Roll-in
 // Altitude is reached, level after; when it cannot be reached by Roll-in −3 s (or the model has no value) the Design's constant rate
 // is drawn instead and the warning says so. A descent keeps the Design's constant rate, with a warning beyond its −4,000 fpm limit.
-export const OFFSET_HUD_SCENE_V0_1 = Object.freeze({ version: '0.1.6' });
+// 0.1.7 (owner 2026-12-06): `after` on buildOffsetHudAircraft (below).
+export const OFFSET_HUD_SCENE_V0_1 = Object.freeze({ version: '0.1.7' });
 const TRANSITION_LEAD_SEC = 3; // = OFFSET_FOLLOWER_TIME_V0_1.pitchLeadSec
 const KT_TO_FPS = 1.687809857;
 const DESIGN_DESCENT_LIMIT_FPM = 4000; // = OFFSET_FINE_TUNE_V0_1.defaultLimits.descentFpm
@@ -30,7 +31,9 @@ export function offsetHudWorldPoint(p, origin, headingDeg, elevationDelta = 0, t
     ...(Number.isFinite(p.t) ? { t: p.t + timeOffset } : {}),
     ...(Number.isFinite(p.headingDeg) ? { headingDeg: ((p.headingDeg + headingDeg) % 360 + 360) % 360 } : {}) };
 }
-export function buildOffsetHudAircraft(result, { number = 1, groundElevationMslFt, approachOverride = null, assumeTransition = false } = {}) {
+// 0.1.7 (owner 2026-12-06): `after` — the aircraft's flight after the SEM in its BDP frame (SEM & Rejoin,
+// sem-rejoin-bdp-path-v0.1), carried on its path (bdp-flight-path 0.1.7).
+export function buildOffsetHudAircraft(result, { number = 1, groundElevationMslFt, approachOverride = null, assumeTransition = false, after = null } = {}) {
   if (!result?.profile) throw Error('No BDP flight data');
   const timeline = offsetTimeline(result);
   const rollSec = timeline.legs.find(l => l.phase === 'roll-in').startSec;
@@ -55,7 +58,7 @@ export function buildOffsetHudAircraft(result, { number = 1, groundElevationMslF
     const first = approachOverride.approach[0].t;
     approach = [...approach.filter(s => s.t < first), ...approachOverride.approach];
   }
-  const local = buildBdpFlightPath(result.profile, { rollDirection: result.geometry.direction.rollDirection, approach, startSec: startSec - rollSec });
+  const local = buildBdpFlightPath(result.profile, { rollDirection: result.geometry.direction.rollDirection, approach, startSec: startSec - rollSec, after });
   // No vertical transition exists in the ordinary Offset BE for independent unequal altitudes.
   const preRollUnavailable = differs && !transition;
   const convert = p => offsetHudWorldPoint(p, result.geometry.points.rollStart, result.geometry.offsetHeadingDeg, elevation - datum, rollSec);

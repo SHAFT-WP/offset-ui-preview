@@ -1,7 +1,7 @@
 import { svgNode } from "../../../../common/diagram/svg-primitives-v0.1.mjs?v=0.1.6";
 import { BDP_VIEW_COLORS as C } from "./bdp-view-style-v0.1.mjs";
 import { BDP_F16_MESH_V0_1 as aircraftMesh } from "./bdp-f16-mesh-v0.1.mjs?v=0.1.0";
-import { aircraftAxes, bombAt, flightStateAt, fragmentAt } from "./bdp-flight-path-v0.1.mjs?v=0.1.6";
+import { aircraftAxes, bombAt, flightStateAt, fragmentAt } from "./bdp-flight-path-v0.1.mjs?v=0.1.7";
 
 // BDP 3D Profile v0.1 (owner 2026-10-15, BDP update R6; plan §4.6; research viewer SPEC §5.2 in SVG). A perspective
 // picture of a BDP flight path (bdp-flight-path-v0.1): ground grid, Target, Aim-off Point, the path coloured by
@@ -76,7 +76,13 @@ export const BDP_3D_VIEW_V0_1 = Object.freeze({
   // 0.1.28 (owner 2026-12-01, Wheel: "패턴에서 roll in 원으로 진입 후 롤인 하는 것이 어프로치로 규정"): a host leg `pattern`
   // (the Wheel's way onto its Roll-in circle: inbound, first turn, leg, join turn) has its own colour and legend line,
   // "Pattern"; the Wheel's time on the circle stays the Approach. Offset and POP-UP send no `pattern` (unchanged).
-  version: "0.1.28",
+  // 0.1.29 (owner 2026-12-06, "3D VIEW에서 지나가지 않은 부분은 옅은색으로 표현"): at a time t the paths ahead of t (the
+  // reference aircraft's approach legs and phases, and every shown aircraft's) are drawn light (`unflownOpacity`); the
+  // part flown up to t is drawn over them in full colour, in a time layer (`time-path`) redrawn with t. Without a time
+  // the whole path is in full colour. The cockpit (HUD) is unchanged. A host leg `rejoin` (Offset: SEM & Rejoin after
+  // the SEM's end, flight path 0.1.7) has its own colour and legend line, "SEM & Rejoin".
+  version: "0.1.29",
+  unflownOpacity: 0.25,
   bombScaleFactor: 2,
   cockpitMinUnits: Object.freeze({ aircraft: 56, bomb: 18 }),
   canvas: Object.freeze({ width: 900, height: 560 }),
@@ -87,7 +93,7 @@ export const BDP_3D_VIEW_V0_1 = Object.freeze({
   defaultOrbit: Object.freeze({ fromAttackHeadingDeg: 60, elevationDeg: 15 }),
   elevationLimitsDeg: Object.freeze([5, 85]),
   dragDegPerPx: Object.freeze({ azimuth: 0.4, elevation: 0.3 }),
-  phaseColors: Object.freeze({ ingress: "#8f9aa6", turn: "#e08a1e", pattern: "#6b7fd7", approach: "#2a9d8f", "popup-pull-up": "#c9a227", "popup-climb": "#c9a227", "roll-in": C.rollIn, tracking: C.flightPath, sem: C.verticalTracking }),
+  phaseColors: Object.freeze({ ingress: "#8f9aa6", turn: "#e08a1e", pattern: "#6b7fd7", approach: "#2a9d8f", "popup-pull-up": "#c9a227", "popup-climb": "#c9a227", "roll-in": C.rollIn, tracking: C.flightPath, sem: C.verticalTracking, rejoin: "#0e7490" }),
   // 0.1.26: the legend line of each leg before the Roll-in (the two Pop-up legs share one).
   approachLegLabels: Object.freeze({ ingress: "IP → Offset", turn: "Offset Turn", pattern: "Pattern", approach: "Approach", "popup-pull-up": "Pop-up", "popup-climb": "Pop-up" }),
 });
@@ -751,13 +757,20 @@ export function renderBdp3dView(svg, path, options = {}) {
     if (!approachRuns.length || approachRuns.at(-1).phase !== phase) approachRuns.push({ phase, points: i > 0 ? [approach[i - 1]] : [] });
     approachRuns.at(-1).points.push(s);
   });
-  if (approach.length >= 2) for (const run of approachRuns) if (run.points.length >= 2) add(polyline(run.points.map(P), { stroke: BDP_3D_VIEW_V0_1.phaseColors[run.phase], "stroke-width": run.phase === "approach" && approachRuns.length === 1 ? 2 : 2.6, "stroke-linejoin": "round", "data-3d-role": run.phase === "approach" ? "path-approach" : `path-${run.phase}` }));
+  // 0.1.29: a path drawn light here (outside the cockpit) and again, flown up to t, in the time-path layer.
+  const flownRuns = [];
+  const pathLine = (points, attrs) => {
+    if (cockpit) return add(polyline(points.map(P), attrs));
+    flownRuns.push({ points, attrs });
+    return add(polyline(points.map(P), { ...attrs, "stroke-opacity": BDP_3D_VIEW_V0_1.unflownOpacity, "data-3d-unflown": "true" }));
+  };
+  if (approach.length >= 2) for (const run of approachRuns) if (run.points.length >= 2) pathLine(run.points, { stroke: BDP_3D_VIEW_V0_1.phaseColors[run.phase], "stroke-width": run.phase === "approach" && approachRuns.length === 1 ? 2 : 2.6, "stroke-linejoin": "round", "data-3d-role": run.phase === "approach" ? "path-approach" : `path-${run.phase}` });
   const runs = [];
   path.samples.forEach((s, i) => {
     if (!runs.length || runs.at(-1).phase !== s.phase) runs.push({ phase: s.phase, points: i > 0 ? [path.samples[i - 1]] : [] });
     runs.at(-1).points.push(s);
   });
-  for (const run of runs) add(polyline(run.points.map(P), { stroke: BDP_3D_VIEW_V0_1.phaseColors[run.phase] ?? C.flightPath, "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round", "data-3d-role": `path-${run.phase}` }));
+  for (const run of runs) pathLine(run.points, { stroke: BDP_3D_VIEW_V0_1.phaseColors[run.phase] ?? C.flightPath, "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round", "data-3d-role": `path-${run.phase}` });
 
   // Companion paths and targets share the same world frame, camera and clock as the reference path.
   for (const item of extraAircraft) {
@@ -771,13 +784,15 @@ export function renderBdp3dView(svg, path, options = {}) {
         legs.at(-1).points.push(s);
       });
       add(polyline(other.approach.map(P), { stroke: color, 'stroke-width': 6, 'stroke-opacity': 0.3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'data-3d-role': 'fleet-approach-halo', 'data-aircraft-number': item.number }));
-      for (const leg of legs) if (leg.points.length >= 2) add(polyline(leg.points.map(P), { stroke: BDP_3D_VIEW_V0_1.phaseColors[leg.phase], 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'data-3d-role': 'fleet-approach', 'data-leg': leg.phase, 'data-aircraft-number': item.number }));
+      for (const leg of legs) if (leg.points.length >= 2) pathLine(leg.points, { stroke: BDP_3D_VIEW_V0_1.phaseColors[leg.phase], 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'data-3d-role': 'fleet-approach', 'data-leg': leg.phase, 'data-aircraft-number': item.number });
     }
-    add(polyline(other.samples.map(P), { stroke: color, 'stroke-width': 2.3, 'data-3d-role': 'fleet-path', 'data-aircraft-number': item.number }));
+    pathLine(other.samples, { stroke: color, 'stroke-width': 2.3, 'data-3d-role': 'fleet-path', 'data-aircraft-number': item.number });
     if (other.bomb?.length >= 2) add(polyline(other.bomb.map(P), { stroke: color, 'stroke-width': 1.8, 'stroke-dasharray': '2 3', 'stroke-linecap': 'round', 'data-3d-role': 'fleet-bomb', 'data-aircraft-number': item.number }));
     const target = at(P(other.target));
     if (target) { add(svgNode('circle', { cx: target.x, cy: target.y, r: 4, fill: color, 'data-3d-role': 'fleet-target' })); add(text({x: target.x + 7, y: target.y - 7}, `TGT #${item.number}`, {fill: color})); }
   }
+  // 0.1.29: the part flown up to t, over the light paths (redrawn with t).
+  const timePath = cockpit ? null : add(svgNode("g", { "data-3d-layer": "time-path" }));
 
   // Wing ticks every 1 s: the wing line at that time (its tilt is the bank). 0.1.17: length × bankLineScale, 0 = off.
   const bankLineScale = Number.isFinite(options.bankLineScale) ? Math.max(0, options.bankLineScale) : 1;
@@ -824,6 +839,7 @@ export function renderBdp3dView(svg, path, options = {}) {
     { label: "Roll-in", color: BDP_3D_VIEW_V0_1.phaseColors["roll-in"] },
     { label: "Tracking", color: BDP_3D_VIEW_V0_1.phaseColors.tracking },
     ...(path.samples.some((s) => s.phase === "sem") ? [{ label: "SEM", color: BDP_3D_VIEW_V0_1.phaseColors.sem }] : []),
+    ...(path.samples.some((s) => s.phase === "rejoin") ? [{ label: "SEM & Rejoin", color: BDP_3D_VIEW_V0_1.phaseColors.rejoin }] : []),
     ...(bomb.length >= 2 ? [{ label: "Bomb trajectory", color: C.bomb }] : []),
     ...(path.aim ? [{ label: "FPM line", color: C.flightPath, dashed: true }] : []),
     ...(fragment ? [{ label: "Fragment envelope (max)", color: C.target, dashed: true }] : []),
@@ -858,6 +874,23 @@ export function renderBdp3dView(svg, path, options = {}) {
   // The time layers at t: the fragment dome under the paths; the bomb, the aircraft (the approved F-16 mesh,
   // with its drop line and shadow) and the state row on top.
   const drawTime = (tNow) => {
+    if (timePath) {
+      timePath.replaceChildren();
+      for (const run of flownRuns) {
+        const flown = [];
+        for (let i = 0; i < run.points.length; i += 1) {
+          const s = run.points[i];
+          if (tNow === null || s.t <= tNow) { flown.push(s); continue; }
+          const a = run.points[i - 1];
+          if (a && flown.length && s.t > a.t) {
+            const k = (tNow - a.t) / (s.t - a.t);
+            flown.push({ t: tNow, x: a.x + (s.x - a.x) * k, y: a.y + (s.y - a.y) * k, z: a.z + (s.z - a.z) * k });
+          }
+          break;
+        }
+        if (flown.length >= 2) { const node = polyline(flown.map(P), run.attrs); if (node) timePath.append(node); }
+      }
+    }
     timeUnder.replaceChildren();
     timeTop.replaceChildren();
     timeText.replaceChildren();
