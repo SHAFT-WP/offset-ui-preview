@@ -1,6 +1,7 @@
 import { offsetTimeline, offsetApproachInBdpFrame } from './offset-time-path-v0.1.mjs?v=0.1.5';
 import { buildBdpFlightPath, flightStateAt } from '../../bomb-delivery-planner/view/bdp-flight-path-v0.1.mjs?v=0.1.6';
 import { tasToCas } from '../../../../common/airspeed/airspeed-v0.1.mjs';
+import { offsetMilClimb } from './offset-mil-climb-v0.1.mjs?v=0.1.0';
 
 // Display adapter only: all aircraft share the existing IP clock and one target-elevation datum.
 // 0.1.3: the time path 0.1.3 (POP-UP approach: Hold-Down, then the climb).
@@ -11,9 +12,15 @@ import { tasToCas } from '../../../../common/airspeed/airspeed-v0.1.mjs';
 // constant climb / descent (offset-follower-time followerPitch, owner 2026-11-24: from the Approach start to 3 s before the Roll-in
 // Start, at the Offset TAS), so it is drawn and flown from its IP; `transition` reports it and the warning says it is assumed. Without
 // it (POP-UP: its own Pop-up climb is the transition) the path before the Roll-in stays unavailable, as in 0.1.4.
-export const OFFSET_HUD_SCENE_V0_1 = Object.freeze({ version: '0.1.5' });
+// 0.1.6 (owner 2026-12-06, "밀파워 성능 모델로 계산하기로 했다. 경고 띄워라"): a climb is flown at MIL power on the adopted performance
+// model (offset-mil-climb: constant TAS, (T − D)/m from the PW-229 research model) from the Approach start until the Roll-in
+// Altitude is reached, level after; when it cannot be reached by Roll-in −3 s (or the model has no value) the Design's constant rate
+// is drawn instead and the warning says so. A descent keeps the Design's constant rate, with a warning beyond its −4,000 fpm limit.
+export const OFFSET_HUD_SCENE_V0_1 = Object.freeze({ version: '0.1.6' });
 const TRANSITION_LEAD_SEC = 3; // = OFFSET_FOLLOWER_TIME_V0_1.pitchLeadSec
 const KT_TO_FPS = 1.687809857;
+const DESIGN_DESCENT_LIMIT_FPM = 4000; // = OFFSET_FINE_TUNE_V0_1.defaultLimits.descentFpm
+const fpmText = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('en-US')} fpm`;
 const FT = 6076.11549;
 export function offsetHudWorldPoint(p, origin, headingDeg, elevationDelta = 0, timeOffset = 0) {
   if (!p) return null;
@@ -38,13 +45,11 @@ export function buildOffsetHudAircraft(result, { number = 1, groundElevationMslF
   const differs = !approachOverride && Number.isFinite(rollInFt) && Math.abs(altitude - rollInFt) > 1;
   const approachSec = result.timing?.approachSec;
   const changeSec = Number.isFinite(approachSec) ? approachSec - TRANSITION_LEAD_SEC : null;
-  const transition = differs && assumeTransition && changeSec > 0
-    ? { fromFt: altitude, toFt: rollInFt, sec: changeSec, verticalFpm: ((rollInFt - altitude) / changeSec) * 60, startT: -approachSec, endT: -TRANSITION_LEAD_SEC } : null;
-  const climbFpaDeg = transition ? (Math.atan2(transition.verticalFpm / 60, tas * KT_TO_FPS) * 180) / Math.PI : 0;
+  const transition = differs && assumeTransition && changeSec > 0 ? offsetAltitudeChange({ number, fromFt: altitude, toFt: rollInFt, tasKt: tas, approachSec, changeSec }) : null;
   let approach = (offsetApproachInBdpFrame(result, rollSec - startSec) ?? []).map(s => {
-    const k = transition ? Math.min(1, Math.max(0, (s.t - transition.startT) / transition.sec)) : 0;
-    const msl = altitude + (transition ? (rollInFt - altitude) * k : 0);
-    return { ...s, z: msl - elevation, fpaDeg: transition && s.t > transition.startT && s.t < transition.endT ? climbFpaDeg : 0, kcas: tasToCas(tas, msl) };
+    const flown = transition ? transitionAt(transition, s.t) : null;
+    const msl = flown ? flown.altitudeMslFt : altitude;
+    return { ...s, z: msl - elevation, fpaDeg: flown ? flown.fpaDeg : 0, kcas: tasToCas(tas, msl) };
   });
   if (approachOverride?.approach?.length) {
     const first = approachOverride.approach[0].t;
@@ -62,13 +67,48 @@ export function buildOffsetHudAircraft(result, { number = 1, groundElevationMslF
   return { number, path, rollSec, startSec: path.startT, endSec: path.endT,
     transition,
     warning: [result.state === 'INVALID' ? `#${number} INVALID: ${(result.errors ?? []).join('; ') || 'Check flight results'}` : '',
-      transition ? `#${number} Offset → Roll-in altitude change assumed: ${transition.verticalFpm > 0 ? '+' : ''}${Math.round(transition.verticalFpm).toLocaleString('en-US')} fpm (Approach start → Roll-in −3 s)` : ''].filter(Boolean).join(' · '),
+      ...(transition ? [...transition.warnings, ...transition.notes] : [])].filter(Boolean).join(' · '),
     at(t) {
       if (!Number.isFinite(t) || t < path.startT || t > path.endT) return null;
       if (preRollUnavailable && t < rollSec) return null;
       return flightStateAt(path, t);
     },
     unavailableReason: preRollUnavailable ? 'Offset / Roll-in altitude transition unavailable' : 'Outside flight window' };
+}
+// The Offset → Roll-in altitude change of one aircraft (0.1.6): its model, duration, rate and what to say about it.
+function offsetAltitudeChange({ number, fromFt, toFt, tasKt, approachSec, changeSec }) {
+  const startT = -approachSec;
+  const requiredFpm = ((toFt - fromFt) / changeSec) * 60;
+  const deltaFt = Math.round(Math.abs(toFt - fromFt)).toLocaleString('en-US');
+  const notes = [];
+  const warnings = [];
+  const constant = (reason) => ({ model: 'constant', fromFt, toFt, sec: changeSec, verticalFpm: requiredFpm, requiredFpm, startT, endT: -TRANSITION_LEAD_SEC, tasKt, mil: null, notes, warnings, reason });
+  if (toFt > fromFt) {
+    const mil = offsetMilClimb({ fromFt, toFt, tasKt });
+    if (mil.reaches && mil.timeSec <= changeSec) {
+      notes.push(`#${number} Offset → Roll-in climb at MIL power (PW-229 research model): +${deltaFt} ft in ${mil.timeSec.toFixed(0)} s, ${fpmText(mil.avgFpm)} on average, from the Approach start`);
+      if (mil.outsideDomain) warnings.push(`#${number} WARNING: the MIL climb is outside the performance model's research domain (${mil.domainIssues.join(', ')})`);
+      return { model: 'MIL', fromFt, toFt, sec: mil.timeSec, verticalFpm: mil.avgFpm, requiredFpm, startT, endT: startT + mil.timeSec, tasKt, mil, notes, warnings, reason: null };
+    }
+    const reached = mil.samples.length ? Math.min(toFt, mil.altitudeAt(changeSec)) : fromFt;
+    warnings.push(mil.error
+      ? `#${number} WARNING: the MIL climb is not available (${mil.error}); drawn at the ${fpmText(requiredFpm)} the Approach needs`
+      : `#${number} WARNING: MIL power cannot climb +${deltaFt} ft by Roll-in −3 s: it needs ${fpmText(requiredFpm)} over ${changeSec.toFixed(0)} s, MIL reaches ${Math.round(reached).toLocaleString('en-US')} ft${mil.ceilingFt !== null ? ` (ceiling ${Math.round(mil.ceilingFt).toLocaleString('en-US')} ft at this speed)` : ''}; drawn at the needed rate`);
+    if (mil.outsideDomain && !mil.error) warnings.push(`#${number} WARNING: the MIL climb is outside the performance model's research domain (${mil.domainIssues.join(', ')})`);
+    return constant('MIL cannot');
+  }
+  notes.push(`#${number} Offset → Roll-in descent assumed: ${fpmText(requiredFpm)} (Approach start → Roll-in −3 s)`);
+  if (-requiredFpm > DESIGN_DESCENT_LIMIT_FPM) warnings.push(`#${number} WARNING: the descent ${fpmText(requiredFpm)} is beyond the Design's −${DESIGN_DESCENT_LIMIT_FPM.toLocaleString('en-US')} fpm limit`);
+  return constant(null);
+}
+// Altitude (ft MSL) and flight path angle (°) of that change at a time t (s from the Roll-in Point).
+function transitionAt(transition, t) {
+  const tau = t - transition.startT;
+  if (!(tau > 0)) return { altitudeMslFt: transition.fromFt, fpaDeg: 0 };
+  if (!(tau < transition.sec)) return { altitudeMslFt: transition.toFt, fpaDeg: 0 };
+  if (transition.model === 'MIL') return { altitudeMslFt: transition.mil.altitudeAt(tau), fpaDeg: transition.mil.gammaDegAt(tau) };
+  return { altitudeMslFt: transition.fromFt + (transition.toFt - transition.fromFt) * (tau / transition.sec),
+    fpaDeg: (Math.atan2(transition.verticalFpm / 60, transition.tasKt * KT_TO_FPS) * 180) / Math.PI };
 }
 // 0.1.2 (Play speed): each path's ground extent is kept per path object; the clock asks for the step every frame.
 const pathExtents = new WeakMap();
