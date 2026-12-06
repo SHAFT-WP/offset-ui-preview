@@ -730,6 +730,8 @@ export const wheelIndexUi = Object.freeze({
   // Design tab (owner 2026-11-30): #1's last answer and typed values, read only.
   leadEntry: () => lastEntry,
   leadValues: () => ({ ...lead.values }),
+  // The Wheel tab's Run-In (page state), for the Design tab's Wheel Entry Top View (owner 2026-12-06).
+  runIn: () => runIn.value(),
   // BDP 3D Profile / HUD path before the Roll-in Point (owner 2026-12-01), from the Design tab.
   setBdpApproachSource(source) {
     bdpApproachSource = typeof source === "function" ? source : null;

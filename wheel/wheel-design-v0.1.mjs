@@ -2,20 +2,31 @@
 //
 // 1. Level Turn: speed conditions 1..5 (condition 1 LINKed to the Wheel tab's Initial Speed and Roll-in Altitude), the
 //    Radius–Bank curves overlaid, the 5.5 G line, the reference radius (AUTO = the Wheel Radius) and the TGP masking
-//    line (ε typed, blank = off); the table under the graph. Mouse wheel zooms (Shift: X only, Alt: Y only), drag pans,
-//    double-click resets.
+//    line (ε typed, blank = off); the table under the graph. The chart is wheel-design-level-turn-chart-v0.1 (the POP-UP
+//    Design chart look, mouse reading; owner 2026-12-06).
 // 2. Roll-in entry (#1; owner 2026-12-03): the decision at the first abeam after the CSEM (#1's SEM, the Wheel-BOX
 //    Return's Climb and Return Turn at the Return Turn G), or a typed inbound d (no CSEM, or chosen); the rule: 45°
 //    toward the Target when d ≥ R, away inside, at the entry G (2 G); the join at the G it needs (the recommended G,
 //    above 2 G a warning, above 4 G none). The path, the Return before the abeam and d against R are drawn; for the
-//    typed d the regions over d are shaded and a click on the view sets d.
-// Every number is the Wheel Design BE's (wheel-design-v0.1, in its Worker); this module only maps NM / degrees to the
-// SVG and formats text. Nothing is saved.
-const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.3", import.meta.url);
+//    typed d the regions over d are shaded and a click on the view sets d. The picture is the Wheel-owned
+//    `Wheel Entry #1 Top View` (wheel-entry-top-view-v0.1, the V2 Top View format; owner 2026-12-06).
+// Both graphs (owner 2026-12-06, "휠로 사이즈 조절하지 말고 기존 top VIEW들 처럼 … 0.5초 누르면 손나와서 이동 그래프 사이즈랑 폰트
+// 사이즈 조절하는 옵션"): the Common view toolbar (Text / Size / Reset) and PNG, labels moved by the 0.5 s long-press,
+// no mouse-wheel zoom; the conditions under the pointer ("마우스를 대면 조건들이 나타나야지").
+// Every number is the Wheel Design BE's (wheel-design-v0.1, in its Worker); this module only wires the views and
+// formats text. Nothing is saved.
+import { WHEEL_ENTRY_TOP_VIEW_V0_1, renderWheelEntryTopView, wheelEntryTopViewTitle } from "../AG/bombing/wheel-attack/view/wheel-entry-top-view-v0.1.mjs?v=0.1.0";
+import { WHEEL_LEVEL_TURN_CHART_V0_1, installLevelTurnChartHover, renderWheelLevelTurnChart } from "./wheel-design-level-turn-chart-v0.1.mjs?v=0.1.0";
+import { installSvgViewControls, svgViewControlsMarkup } from "../common/diagram/svg-view-controls-v0.1.mjs?v=0.1.0";
+import { installSvgHoverNote } from "../common/diagram/svg-hover-note-v0.1.mjs?v=0.1.0";
+import { installSvgLegend } from "../common/diagram/svg-legend-v0.1.mjs";
+import { saveSvgAsPng } from "../common/diagram/svg-png-export-v0.1.mjs";
 
-export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.3" });
+const WORKER_URL = new URL("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.4", import.meta.url);
 
-const COLORS = ["#2a78d6", "#e34948", "#1baf7a", "#eb6834", "#8e5bd6"];
+export const WHEEL_DESIGN_UI_V0_1 = Object.freeze({ id: "wheel-design-ui-v0.1", version: "0.1.4" });
+
+const COLORS = WHEEL_LEVEL_TURN_CHART_V0_1.colors;
 const MAX_CONDITIONS = 5;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const FIRST_TURN_TEXT = { OUT: "바깥 (Target 반대쪽)", IN: "안쪽 (Target 쪽)", NONE: "없음" };
@@ -86,7 +97,7 @@ function createClient() {
         worker.postMessage({ id, kind, input });
       });
     }
-    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.3");
+    fallback ??= import("../AG/bombing/wheel-attack/wheel-design-worker-v0.1.mjs?v=0.1.4");
     const { runWheelDesign } = await fallback;
     return runWheelDesign(kind, input);
   }
@@ -102,7 +113,6 @@ export function mountWheelDesign({ host, wheelUi }) {
     conditions: [{ speedValue: null, speedMode: "CAS", altitudeMslFt: null, linked: true }],
     refRadius: null,
     epsilon: 0,
-    view: null,
     entry: { source: "SEM_RETURN", d: 1, firstTurn: 45, gEntry: 2, gMax: 4, returnG: 1.5 },
   };
   let levelTurn = null;
@@ -120,7 +130,16 @@ export function mountWheelDesign({ host, wheelUi }) {
   const epsInput = el("input", { type: "text", inputmode: "decimal", value: "0", "aria-label": "TGP epsilon deg" });
   const maskNote = el("span", { class: "wd-note" });
   const ltStatus = el("p", { class: "wd-status" });
-  const graph = svg("svg", { class: "wd-graph", viewBox: "0 0 760 420", role: "img", "aria-label": "Level Turn Radius Bank" });
+  // A graph: the Common toolbar (Text / Size / Reset) and PNG, the shell and its svg (the Top Views' markup).
+  const toolbar = (title) => {
+    const actions = el("div", { class: "diagram-actions" });
+    actions.innerHTML = svgViewControlsMarkup({ title });
+    const png = el("button", { type: "button", class: "capture-button", text: "PNG" });
+    actions.querySelector("[data-view-controls]").append(png);
+    return { actions, png };
+  };
+  const graph = svg("svg", { viewBox: "0 0 760 440", role: "img", "aria-label": WHEEL_LEVEL_TURN_CHART_V0_1.title });
+  const ltTools = toolbar(WHEEL_LEVEL_TURN_CHART_V0_1.title);
   const table = el("table", { class: "wd-table" });
   ltBlock.append(
     ltHead,
@@ -131,7 +150,8 @@ export function mountWheelDesign({ host, wheelUi }) {
       el("label", { class: "wd-field" }, el("span", { text: "TGP ε (°, 빈칸 = 끔)" }), epsInput),
       maskNote),
     ltStatus,
-    el("div", { class: "wd-shell" }, graph),
+    ltTools.actions,
+    el("div", { class: "top-view-shell wd-graph-shell" }, graph),
     el("div", { class: "wd-table-wrap" }, table),
   );
 
@@ -148,7 +168,9 @@ export function mountWheelDesign({ host, wheelUi }) {
   const rgField = el("label", { class: "wd-field" }, el("span", { text: "Return Turn G (≤ 3)" }), rgInput);
   const enStatus = el("p", { class: "wd-status" });
   const enSummary = el("ul", { class: "wd-summary" });
-  const enView = svg("svg", { class: "wd-entry", viewBox: "0 0 760 560", role: "img", "aria-label": "Roll-in entry" });
+  const enView = svg("svg", { viewBox: "0 0 900 700", role: "img", "aria-label": wheelEntryTopViewTitle({ aircraftNumber: 1 }) });
+  const enLegend = svg("svg", { class: "diagram-legend-box", role: "img", "aria-label": `${wheelEntryTopViewTitle({ aircraftNumber: 1 })} legend` });
+  const enTools = toolbar(wheelEntryTopViewTitle({ aircraftNumber: 1 }));
   enBlock.append(
     el("h3", { class: "wd-title", text: "Roll-in 진입 · CSEM 후 첫 abeam에서 결정 (#1)" }),
     el("p", { class: "wd-note", text: "CSEM 후 처음으로 Target이 3/9(L/R)에 올 때의 거리 d를 Roll-in 원 반경 R(= Wheel Radius)과 비교한다. d ≥ R이면 Target 쪽으로, d < R이면 반대쪽으로 45° 꺾고(진입 G), 직선 후 한 번의 선회로 Roll-in 원에 접선 합류, 원을 따라 Roll-in Point까지. 진입 G로 합류가 안 되면 필요한 G를 권장 G로 낸다 (최대 G까지). CSEM이 없으면(SEM End LEVEL) 입항 d(Attack Heading 반대로 평행)를 쓴다. 이 경로는 BDP 탭의 3D Profile과 HUD에 Roll-in 전 경로로 나온다 (진입 불가면 Wheel 180°)." }),
@@ -162,7 +184,10 @@ export function mountWheelDesign({ host, wheelUi }) {
       el("label", { class: "wd-field" }, el("span", { text: "합류 최대 G" }), gMaxInput)),
     enStatus,
     enSummary,
-    el("div", { class: "wd-shell" }, enView),
+    el("h4", { class: "wd-subtitle", text: wheelEntryTopViewTitle({ aircraftNumber: 1 }) }),
+    enTools.actions,
+    el("div", { class: "top-view-shell wd-graph-shell" }, enView),
+    enLegend,
   );
   root.append(ltBlock, enBlock);
   host.replaceChildren(root);
@@ -233,7 +258,6 @@ export function mountWheelDesign({ host, wheelUi }) {
   });
   clearBtn.addEventListener("click", () => {
     state.conditions = [{ speedValue: null, speedMode: "CAS", altitudeMslFt: null, linked: true }];
-    state.view = null;
     syncLinked();
     renderConditions();
     schedule();
@@ -365,60 +389,18 @@ export function mountWheelDesign({ host, wheelUi }) {
   }
   wheelUi.setBdpApproachSource?.(bdpApproach);
 
-  // ---- Level Turn graph ----
-  const G = { w: 760, h: 420, l: 52, r: 58, t: 16, b: 42 };
-  const view = () => state.view ?? { x0: radiusRange()[0], x1: radiusRange()[1], y0: 0, y1: 90 };
+  // ---- Level Turn chart (wheel-design-level-turn-chart-v0.1) ----
+  const pngName = (title) => `${title.replace(/[^A-Za-z0-9-]+/g, "_")}.png`;
+  const ltControls = installSvgViewControls(graph, {
+    controls: ltTools.actions,
+    render: ({ textScale }) => (levelTurn ? renderWheelLevelTurnChart(graph, levelTurn, { textScale, movableLabels: true }) : null),
+  });
+  installLevelTurnChartHover(graph);
+  ltTools.png.addEventListener("click", () => saveSvgAsPng(graph, pngName(WHEEL_LEVEL_TURN_CHART_V0_1.title), { scale: 2, background: "#ffffff" }));
   function drawLevelTurn() {
-    const out = levelTurn;
-    graph.replaceChildren();
-    if (!out) return;
-    const v = view();
-    const X = (r) => G.l + ((r - v.x0) / (v.x1 - v.x0)) * (G.w - G.l - G.r);
-    const Y = (b) => G.h - G.b - ((b - v.y0) / (v.y1 - v.y0)) * (G.h - G.t - G.b);
-    const clip = svg("clipPath", { id: "wd-plot" });
-    clip.append(svg("rect", { x: G.l, y: G.t, width: G.w - G.l - G.r, height: G.h - G.t - G.b }));
-    const defs = svg("defs");
-    defs.append(clip);
-    graph.append(defs, svg("rect", { x: 0, y: 0, width: G.w, height: G.h, fill: "#fff" }));
-    const grid = svg("g", { class: "wd-grid" });
-    const xs = niceStep(v.x1 - v.x0, 8);
-    for (let r = Math.ceil(v.x0 / xs) * xs; r <= v.x1 + 1e-9; r += xs) {
-      grid.append(svg("line", { x1: X(r), x2: X(r), y1: G.t, y2: G.h - G.b }), svg("text", { x: X(r), y: G.h - G.b + 16, "text-anchor": "middle" }, fx(r, xs < 1 ? 1 : 0)));
-    }
-    const ys = niceStep(v.y1 - v.y0, 6);
-    for (let b = Math.ceil(v.y0 / ys) * ys; b <= v.y1 + 1e-9; b += ys) {
-      grid.append(svg("line", { x1: G.l, x2: G.w - G.r, y1: Y(b), y2: Y(b) }), svg("text", { x: G.l - 6, y: Y(b) + 4, "text-anchor": "end" }, fx(b, ys < 1 ? 1 : 0)));
-    }
-    grid.append(
-      svg("text", { x: G.w - G.r, y: G.h - 6, "text-anchor": "end" }, "Radius (NM)"),
-      svg("text", { x: 6, y: G.t + 10 }, "Bank (°)"),
-      svg("text", { x: G.w - 4, y: G.t + 10, "text-anchor": "end" }, "G"),
-    );
-    for (const tick of out.gTicks) {
-      if (tick.bankAngleDeg < v.y0 || tick.bankAngleDeg > v.y1) continue;
-      grid.append(svg("line", { class: "wd-gtick", x1: G.w - G.r, x2: G.w - G.r + 5, y1: Y(tick.bankAngleDeg), y2: Y(tick.bankAngleDeg) }),
-        svg("text", { x: G.w - G.r + 8, y: Y(tick.bankAngleDeg) + 4 }, fx(tick.loadFactorG, tick.loadFactorG % 1 ? 1 : 0)));
-    }
-    graph.append(grid);
-    const plot = svg("g", { "clip-path": "url(#wd-plot)" });
-    plot.append(svg("line", { class: "wd-limit", x1: G.l, x2: G.w - G.r, y1: Y(out.limits.bankAngleDeg), y2: Y(out.limits.bankAngleDeg) }));
-    plot.append(svg("text", { class: "wd-limit-text", x: G.w - G.r - 4, y: Y(out.limits.bankAngleDeg) - 5, "text-anchor": "end" }, `${out.limits.loadFactorG} G · ${fx(out.limits.bankAngleDeg, 1)}°`));
-    if (out.mask) {
-      plot.append(svg("polyline", { class: "wd-mask", points: out.mask.curve.map((p) => `${X(p.radiusNm).toFixed(1)},${Y(p.bankAngleDeg).toFixed(1)}`).join(" ") }));
-    }
-    plot.append(svg("line", { class: "wd-ref", x1: X(out.referenceRadiusNm), x2: X(out.referenceRadiusNm), y1: G.t, y2: G.h - G.b }));
-    plot.append(svg("text", { class: "wd-ref-text", x: X(out.referenceRadiusNm) + 4, y: G.h - G.b - 6 }, `R_ref ${fx(out.referenceRadiusNm, 2)}`));
-    out.conditions.forEach((c, i) => {
-      const color = COLORS[i];
-      const line = svg("polyline", { class: "wd-curve", stroke: color, "data-status": c.status, points: c.points.map((p) => `${X(p.radiusNm).toFixed(1)},${Y(p.bankAngleDeg).toFixed(1)}`).join(" ") });
-      line.append(svg("title", {}, `조건 ${c.index}: ${speedText(c)} @ ${fk(c.altitudeMslFt)} ft · TAS ${fk(c.tasKt)} kt`));
-      plot.append(line);
-      const dot = svg("circle", { cx: X(c.reference.radiusNm), cy: Y(c.reference.bankAngleDeg), r: 4.5, fill: color, "data-status": c.reference.status });
-      dot.append(svg("title", {}, `조건 ${c.index}: R ${fx(c.reference.radiusNm, 2)} NM → Bank ${fx(c.reference.bankAngleDeg, 1)}° · ${fx(c.reference.loadFactorG, 2)} G`));
-      plot.append(dot);
-    });
-    graph.append(plot, svg("rect", { class: "wd-frame", x: G.l, y: G.t, width: G.w - G.l - G.r, height: G.h - G.t - G.b }));
-    drawTable(out);
+    if (!levelTurn) return;
+    ltControls.redraw();
+    drawTable(levelTurn);
   }
   const speedText = (c) => (c.speedMode === "MACH" ? `M ${fx(c.speedValue, 2)}` : `${fk(c.speedValue)} kcas`);
   function drawTable(out) {
@@ -439,134 +421,38 @@ export function mountWheelDesign({ host, wheelUi }) {
     });
     table.replaceChildren(thead, tbody);
   }
-  // Zoom / pan (linear mapping only).
-  let drag = null;
-  const toData = (event) => {
-    const rect = graph.getBoundingClientRect();
-    const sx = ((event.clientX - rect.left) / rect.width) * G.w;
-    const sy = ((event.clientY - rect.top) / rect.height) * G.h;
-    const v = view();
-    return { r: v.x0 + ((sx - G.l) / (G.w - G.l - G.r)) * (v.x1 - v.x0), b: v.y0 + ((G.h - G.b - sy) / (G.h - G.t - G.b)) * (v.y1 - v.y0), sx, sy };
-  };
-  graph.addEventListener("wheel", (event) => {
-    event.preventDefault();
-    const p = toData(event);
-    const v = view();
-    const k = event.deltaY > 0 ? 1.15 : 1 / 1.15;
-    const zx = !event.altKey;
-    const zy = !event.shiftKey;
-    state.view = {
-      x0: zx ? p.r - (p.r - v.x0) * k : v.x0, x1: zx ? p.r + (v.x1 - p.r) * k : v.x1,
-      y0: zy ? p.b - (p.b - v.y0) * k : v.y0, y1: zy ? p.b + (v.y1 - p.b) * k : v.y1,
-    };
-    drawLevelTurn();
-  }, { passive: false });
-  graph.addEventListener("pointerdown", (event) => { drag = { start: toData(event), v: { ...view() } }; graph.setPointerCapture(event.pointerId); });
-  graph.addEventListener("pointermove", (event) => {
-    if (!drag) return;
-    const rect = graph.getBoundingClientRect();
-    const dx = (((event.clientX - rect.left) / rect.width) * G.w - drag.start.sx) / (G.w - G.l - G.r) * (drag.v.x1 - drag.v.x0);
-    const dy = (((event.clientY - rect.top) / rect.height) * G.h - drag.start.sy) / (G.h - G.t - G.b) * (drag.v.y1 - drag.v.y0);
-    state.view = { x0: drag.v.x0 - dx, x1: drag.v.x1 - dx, y0: drag.v.y0 + dy, y1: drag.v.y1 + dy };
-    drawLevelTurn();
+  // ---- Entry view (Wheel Entry #1 Top View) ----
+  const enLegendItems = [...WHEEL_ENTRY_TOP_VIEW_V0_1.legend];
+  const enLegendBox = installSvgLegend(enLegend, enLegendItems);
+  let enRendered = null;
+  const enControls = installSvgViewControls(enView, {
+    controls: enTools.actions,
+    render: ({ textScale }) => {
+      if (!entry) return null;
+      const result = leadResult();
+      enRendered = renderWheelEntryTopView(enView, entry, { textScale, aircraftNumber: 1, attackHeadingDeg: result?.attackHeadingDeg ?? 0, runIn: wheelUi.runIn?.() ?? null, movableLabels: true, scope: "wheel-design-entry" });
+      if (enLegendItems.length !== enRendered.legend.length || enLegendItems.some((item, k) => item !== enRendered.legend[k])) {
+        enLegendItems.splice(0, enLegendItems.length, ...enRendered.legend);
+        enLegendBox.render?.();
+      }
+      return enRendered;
+    },
   });
-  graph.addEventListener("pointerup", () => { drag = null; });
-  graph.addEventListener("dblclick", () => { state.view = null; drawLevelTurn(); });
-
-  // ---- Entry view ----
-  let entryMap = null;
-  const pts = (list) => list.map((p) => `${entryMap.X(p.xNm).toFixed(1)},${entryMap.Y(p.yNm).toFixed(1)}`).join(" ");
-  // The complement of `intervals` (display x = side sign × d) within [left, right].
-  function gapsOf(intervals, s, left, right) {
-    const covered = intervals.map((iv) => [s * iv.fromNm, s * iv.toNm].sort((a, b) => a - b)).sort((p, q) => p[0] - q[0]);
-    const gaps = [];
-    let cursor = left;
-    for (const [a, b] of covered) {
-      if (a > cursor) gaps.push([cursor, a]);
-      cursor = Math.max(cursor, b);
-    }
-    if (cursor < right) gaps.push([cursor, right]);
-    return gaps;
-  }
+  installSvgHoverNote(enView);
+  enTools.png.addEventListener("click", () => saveSvgAsPng(enView, pngName(wheelEntryTopViewTitle({ aircraftNumber: 1 })), { scale: 2, background: "#ffffff" }));
   function drawEntry() {
     const out = entry;
-    enView.replaceChildren();
     enSummary.replaceChildren();
     if (!out) return;
-    const s = out.turnSideSign;
     const R = out.wheelRadiusNm;
     const a = out.abeam;
     const manual = a.source === "MANUAL" || a.fallback;
     const d = out.inboundAbeamNm;
+    const rp = out.rollInPoint;
     dField.dataset.off = String(!manual);
     rgField.dataset.off = String(a.source !== "SEM_RETURN");
-    // Bounds: the Wheel, the abeam, the Return before it and the path, Attack Heading up.
-    const shown = [...(out.path?.points ?? []), ...(a.returnPath ?? []), a.point, out.rollInPoint];
-    const xsAll = [-R - 0.6, R + 0.6, ...shown.map((p) => p.xNm)];
-    const ysAll = [-R - 0.8, Math.max(R + 0.6, 2.6), ...shown.map((p) => p.yNm)];
-    const W = 760;
-    const H = 560;
-    const pad = 28;
-    const xMin = Math.min(...xsAll) - 0.3;
-    const xMax = Math.max(...xsAll) + 0.3;
-    const yMin = Math.min(...ysAll) - 0.2;
-    const yMax = Math.max(...ysAll) + 0.2;
-    const k = Math.min((W - 2 * pad) / (xMax - xMin), (H - 2 * pad - 20) / (yMax - yMin));
-    const ox = (W - k * (xMax - xMin)) / 2 - k * xMin;
-    const oy = pad + 20 + k * yMax;
-    const X = (x) => ox + k * x;
-    const Y = (y) => oy - k * y;
-    entryMap = { k, ox, oy, s, X, Y, manual };
-    enView.append(svg("rect", { x: 0, y: 0, width: W, height: H, fill: "#fff" }));
-    // The typed inbound: the regions over d (beyond the maximum G: none; between the entry G and it: more G).
-    if (manual && out.feasibleIntervals && out.comfortIntervals) {
-      const left = (0 - ox) / k;
-      const right = (W - ox) / k;
-      for (const [x0, x1] of gapsOf(out.comfortIntervals, s, left, right)) enView.append(svg("rect", { class: "wd-extra-g", x: X(x0), y: 0, width: Math.max(0, X(x1) - X(x0)), height: H }));
-      for (const [x0, x1] of gapsOf(out.feasibleIntervals, s, left, right)) enView.append(svg("rect", { class: "wd-impossible", x: X(x0), y: 0, width: Math.max(0, X(x1) - X(x0)), height: H }));
-    }
-    enView.append(
-      svg("line", { class: "wd-axis", x1: X(0), x2: X(0), y1: 0, y2: H }),
-      svg("text", { class: "wd-label", x: X(0) + 6, y: 16 }, "Attack Heading ↑"),
-      svg("polyline", { class: "wd-wheel", points: pts(out.wheelPoints) }),
-      // R on the side away from the turn (the path keeps to the turn side).
-      svg("text", { class: "wd-label wd-wheel-text", x: X(out.wheelPoints[108].xNm) - s * 6, y: Y(out.wheelPoints[108].yNm) - 6, "text-anchor": s > 0 ? "end" : "start" }, `R ${fx(R, 2)} NM`),
-    );
-    // Before the abeam: the Return from the CSEM End, or the typed inbound.
-    if (a.returnPath?.length) {
-      enView.append(
-        svg("polyline", { class: "wd-return", points: pts(a.returnPath) }),
-        svg("circle", { class: "wd-csem", cx: X(a.csemEnd.xNm), cy: Y(a.csemEnd.yNm), r: 4.5 }),
-        svg("text", { class: "wd-label", x: X(a.csemEnd.xNm) + 7, y: Y(a.csemEnd.yNm) + 4 }, "CSEM End"),
-      );
-    } else {
-      enView.append(svg("line", { class: "wd-return", x1: X(a.point.xNm), x2: X(a.point.xNm), y1: 0, y2: Y(a.point.yNm) }));
-    }
-    // d against R: the line of sight at the abeam (the 3/9 line).
-    enView.append(
-      svg("line", { class: "wd-los", x1: X(0), y1: Y(0), x2: X(a.point.xNm), y2: Y(a.point.yNm) }),
-      svg("text", { class: "wd-label wd-los-text", x: X(a.point.xNm / 2) + 6, y: Y(a.point.yNm / 2) - 6 }, `d ${fx(a.rangeNm, 2)} NM ${out.rule.inward ? "≥" : "<"} R`),
-      svg("circle", { cx: X(0), cy: Y(0), r: 4, fill: "#1f1f1e" }),
-      svg("text", { class: "wd-label", x: X(0) - 6, y: Y(0) + 16, "text-anchor": "end" }, "Target"),
-    );
-    if (out.path) {
-      const p = out.path;
-      enView.append(svg("polyline", { class: "wd-path", "data-extra": String(!p.withinEntryG), points: pts(p.points) }));
-      enView.append(svg("circle", { class: "wd-turnstart", cx: X(p.turnStart.xNm), cy: Y(p.turnStart.yNm), r: 5 }));
-      enView.append(svg("rect", { class: "wd-join", x: X(p.join.xNm) - 5, y: Y(p.join.yNm) - 5, width: 10, height: 10 }));
-    }
-    enView.append(
-      svg("line", { class: "wd-heading", x1: X(a.point.xNm), y1: Y(a.point.yNm), x2: X(a.point.xNm) + 26 * a.headingVector.xNm, y2: Y(a.point.yNm) - 26 * a.headingVector.yNm }),
-      svg("circle", { class: "wd-abeam-pt", cx: X(a.point.xNm), cy: Y(a.point.yNm), r: 6 }),
-      svg("text", { class: "wd-label", x: X(a.point.xNm) + 9, y: Y(a.point.yNm) + 18 }, "abeam (결정)"),
-    );
-    const rp = out.rollInPoint;
-    enView.append(
-      svg("line", { class: "wd-heading", x1: X(rp.xNm), y1: Y(rp.yNm), x2: X(rp.xNm) + 26 * rp.headingVector.xNm, y2: Y(rp.yNm) - 26 * rp.headingVector.yNm }),
-      svg("circle", { cx: X(rp.xNm), cy: Y(rp.yNm), r: 6, fill: "#1f1f1e" }),
-      svg("text", { class: "wd-label", x: X(rp.xNm), y: Y(rp.yNm) + 22, "text-anchor": "middle" }, "Roll-in Point"),
-      svg("text", { class: "wd-legend", x: 10, y: H - 8 }, `${manual ? "음영: 진입 불가 · 연한 음영: 진입 G 초과 (권장 G) · " : "회색 점선: CSEM 후 Return · "}● 합류 선회 시작 · ■ Roll-in 원 합류`),
-    );
+    enControls.redraw();
+    enView.style.cursor = manual ? "crosshair" : "";
     // Text.
     const li = (text, level) => el("li", { text, ...(level ? { "data-level": level } : {}) });
     const p = out.path;
@@ -594,12 +480,13 @@ export function mountWheelDesign({ host, wheelUi }) {
     }
     enSummary.append(li(`Wheel R ${fx(R, 2)} NM · 진입 TAS ${fk(out.tasKt)} kt (Wheel ${fk(out.wheelTasKt)} kt) · ${fx(out.entryMaxG, 1)} G 선회 반경 ${fx(out.entryTurnRadiusNm, 2)} NM · Roll-in Point 방위 ${fx(rp.bearingDeg, 1)}°, heading ${fx(rp.headingDeg, 1)}°`));
   }
+  // The typed inbound: a click sets d to the x under the pointer (not a label move or a pan).
   enView.addEventListener("click", (event) => {
-    if (!entryMap?.manual) return;
-    const rect = enView.getBoundingClientRect();
-    const sx = ((event.clientX - rect.left) / rect.width) * 760;
-    const x = (sx - entryMap.ox) / entryMap.k;
-    const d = Math.round(entryMap.s * x * 20) / 20;
+    if (!enRendered?.manual || event.target?.closest?.("[data-movable-label]")) return;
+    const matrix = enView.getScreenCTM();
+    if (!matrix) return;
+    const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    const d = Math.round(enRendered.inboundAbeamNmAt(at.x) * 20) / 20;
     dInput.value = d.toFixed(2);
     state.entry.d = d;
     schedule();

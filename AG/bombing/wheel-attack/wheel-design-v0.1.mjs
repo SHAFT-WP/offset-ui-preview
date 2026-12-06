@@ -35,7 +35,10 @@ import {
 
 // 0.1.3 (2026-12-03, owner): the entry decision at the first abeam after the CSEM, the 45° rule and the recommended G
 // (up to 4 G); the AUTO / FIXED first-turn search and the direct limit are gone.
-export const WHEEL_DESIGN_V0_1 = Object.freeze({ id: "wheel-design-v0.1", version: "0.1.3", status: "Work / Not Official" });
+// 0.1.4 (2026-12-06): the path also by leg (`path.segments`, `path.firstTurnEnd`), the abeam's distance from the CSEM End
+// and the CSEM End state, and each Level Turn curve point's turn rate / 360° time, for the Wheel Entry Top View and the
+// Design charts' mouse readings; no value changes.
+export const WHEEL_DESIGN_V0_1 = Object.freeze({ id: "wheel-design-v0.1", version: "0.1.4", status: "Work / Not Official" });
 
 export const WHEEL_DESIGN_LIMITS = Object.freeze({
   // Level Turn: the Wheel / Orbit performance evaluator's evaluated limits (wheel-orbit-performance-validity-v0.1).
@@ -124,7 +127,8 @@ export function calculateWheelLevelTurnDesign({ conditions, radiusRangeNm, refer
         const radiusNm = start + ((r1 - start) * i) / n;
         if (!(radiusNm > 0)) continue;
         const bankAngleDeg = bankAngleDegFromTasAndRadius(speed.tasKt, radiusNm);
-        points.push({ radiusNm, bankAngleDeg, loadFactorG: loadFactorFromBankAngle(bankAngleDeg) });
+        const turnRateDegSec = turnRateDegSecFromTasAndBank(speed.tasKt, bankAngleDeg);
+        points.push({ radiusNm, bankAngleDeg, loadFactorG: loadFactorFromBankAngle(bankAngleDeg), turnRateDegSec, turn360TimeSec: 360 / turnRateDegSec });
       }
     }
     const at = levelTurnAt(speed.tasKt, referenceRadiusNm);
@@ -270,14 +274,15 @@ function arcPoints(center, radius, fromDeg, toDeg, right, count) {
   return out;
 }
 
+// The path as one polyline and by leg (0.1.4, for the Entry Top View): the first turn (P → E), the leg (E → S), the join
+// turn (S → J) and the Roll-in circle (J → the Roll-in Point); a leg of no length is a single point.
 function pathOf(f, start, r1, c) {
-  const pts = [start.P];
   const first = firstTurnEnd(start, r1);
-  if (first.centre) pts.push(...arcPoints(first.centre, r1, start.h, c.h0, c.thetaDeg < 0, Math.max(4, Math.round(Math.abs(c.thetaDeg) / 3))));
-  pts.push(c.S);
-  pts.push(...arcPoints(c.C, c.r2, c.h0, md(c.bJ + 90), true, Math.max(6, Math.round(c.joinTurnDeg / 3))));
-  if (c.arcDeg > 1e-6) pts.push(...arcPoints([0, 0], f.R, md(c.bJ + 90), f.hP, true, Math.max(4, Math.round(c.arcDeg / 2))));
-  return { points: pts, turnStart: c.S };
+  const firstTurn = [start.P, ...(first.centre ? arcPoints(first.centre, r1, start.h, c.h0, c.thetaDeg < 0, Math.max(4, Math.round(Math.abs(c.thetaDeg) / 3))) : [])];
+  const leg = [first.E, c.S];
+  const joinTurn = [c.S, ...arcPoints(c.C, c.r2, c.h0, md(c.bJ + 90), true, Math.max(6, Math.round(c.joinTurnDeg / 3)))];
+  const wheel = [c.J, ...(c.arcDeg > 1e-6 ? arcPoints([0, 0], f.R, md(c.bJ + 90), f.hP, true, Math.max(4, Math.round(c.arcDeg / 2))) : [])];
+  return { points: [...firstTurn, c.S, ...joinTurn.slice(1), ...wheel.slice(1)], turnStart: c.S, firstTurnEnd: first.E, segments: { firstTurn, leg, joinTurn, wheel } };
 }
 
 // ---- 3. The flown path before the Roll-in Point, for the BDP 3D Profile / HUD (owner 2026-12-01) -----------------------
@@ -461,10 +466,11 @@ export function calculateWheelEntryDesign({
         source: "SEM_RETURN", status: "VALID", fallback: false, reason: null,
         rangeNm: a.rangeNm, point: mirror(P), headingDeg: md(f.sign * a.headingChangeDeg), headingChangeDeg: a.headingChangeDeg,
         targetSide: f.sign * start.targetSide > 0 ? "RIGHT" : "LEFT", phase: a.phase,
-        altitudeMslFt: a.altitudeMslFt, casKt: a.casKt, tasKt: a.tasKt, timeFromCsemEndSec: a.timeSec, returnTurnG,
+        altitudeMslFt: a.altitudeMslFt, casKt: a.casKt, tasKt: a.tasKt, timeFromCsemEndSec: a.timeSec, distanceFromCsemEndNm: a.distanceNm, returnTurnG,
         minimumSpeedHeldSec: found.out.minimumSpeedHeldSec,
         returnPath: found.out.samples.map((q) => mirror([q.sideNm, q.alongNm])),
         csemEnd: mirror([found.out.start.sideNm, found.out.start.alongNm]),
+        csemEndState: { altitudeMslFt: found.out.start.altitudeMslFt, casKt: found.out.start.casKt, fpaDeg: found.out.start.fpaDeg },
         performance: found.out.performance,
       };
     } else {
@@ -532,7 +538,7 @@ export function calculateWheelEntryDesign({
   const best = chosen.path;
   let path = null;
   if (best) {
-    const { points, turnStart } = pathOf(f, start, r1, best);
+    const { points, turnStart, firstTurnEnd: firstEnd, segments } = pathOf(f, start, r1, best);
     path = {
       feasible: true,
       firstTurn: best.thetaDeg === 0 ? "NONE" : start.inward ? "IN" : "OUT",
@@ -549,8 +555,10 @@ export function calculateWheelEntryDesign({
       joinBearingDeg: md(f.sign * best.bJ),
       timeSec: best.timeSec,
       turnStart: mirror(turnStart),
+      firstTurnEnd: mirror(firstEnd),
       join: mirror(best.J),
       points: points.map(mirror),
+      segments: Object.fromEntries(Object.entries(segments).map(([key, list]) => [key, list.map(mirror)])),
     };
   }
   const wheelPoints = Array.from({ length: 145 }, (_, i) => mirror([f.R * Math.sin(i * 2.5 * D), f.R * Math.cos(i * 2.5 * D)]));
