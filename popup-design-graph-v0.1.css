@@ -72,3 +72,9 @@
 .design-confirm-hint{align-self:center;font-size:12px;color:var(--muted, #8a8f98)}
 .design-map-targets{display:flex;flex-wrap:wrap;gap:6px}
 .design-map-target{min-height:30px;padding:4px 10px;font-size:13px}
+/* Offset Design (owner 2026-12-15): each aircraft's steps hide / show from the aircraft bar. */
+.design-aircraft-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.design-aircraft-bar-label{font-size:12px;font-weight:800;color:var(--muted)}
+.design-aircraft-bar [hidden]{display:none}
+.design-aircraft-group{display:grid;gap:8px}
+.design-aircraft-group[hidden]{display:none}

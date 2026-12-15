@@ -1415,7 +1415,9 @@ function factoryPersistedState() {
     vrpRangeExplicit: false,
     driver: "vrpRangeNm",
     turnDriver: "offsetG",
-    locks: Object.fromEntries(Object.keys(locks).map((key) => [key, false])),
+    // Owner 2026-12-15 (Offset): #1's Roll-in Altitude starts at the Initial Altitude (the LINK) and LOCKed; releasing the
+    // LOCK works as before. POP-UP keeps its own.
+    locks: Object.fromEntries(Object.keys(locks).map((key) => [key, key === "rollInAltitudeMslFt" && !POPUP_MODE])),
   };
 }
 

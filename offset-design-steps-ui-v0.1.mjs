@@ -21,7 +21,12 @@ import { installSvgViewport } from "./common/diagram/svg-viewport-v0.1.mjs?v=0.1
 // (and whether a cross-over is needed; the cross-over path itself is S2), the release time relative to #1's impact as
 // a target (− = before the impact) with #1's Bomb TOF beside it, #2's Offset fields with their LOCKs (copies of the #2
 // slot's fields), and "시간 맞추기" (offset-follower-time-v0.1: #2's Angle Off or its Roll-in position).
-export const OFFSET_DESIGN_STEPS_UI_V0_1 = Object.freeze({ id: "offset-design-steps-ui-v0.1", version: "0.1.17" });
+export const OFFSET_DESIGN_STEPS_UI_V0_1 = Object.freeze({ id: "offset-design-steps-ui-v0.1", version: "0.1.18" });
+// 0.1.18 (owner 2026-12-15): the Design tab holds the Element's #2 beside #1 — a #1 / #2 bar hides or shows each aircraft's
+// steps (#2 only when the Flight has two or more; the choice is kept in this browser); #2's step is headed by its Angle Off
+// possible region like #1's step 3; opening Design releases #2's Offset Angle LOCK, Angle #1 and Attack Heading LOCK once
+// per page (the defaults; Echelon / Bracket still LOCKs the Attack Heading it types); a hand-picked time-matching knob with
+// no solution goes on to #1's Angle Off and Dive Angle ("2번기 타이밍 맞출 때 해가 없으면 1번기 조건도 바꿔줘").
 // 0.1.15 (owner 2026-11-28: "롤인 고도를 움직이는 이유는 해가 없는 상황을 극복하기 위한 것", "미세 튜닝으로 옮기는 것이 좋겠네",
 // "approaching range에서 속도 유지하면서 상승하려면 한계가 클 것", "디자이너 빠져나가면 계산 중지"): step 2's "Roll-in 고도 변경
 // 허용" is gone (with the VRP and the Offset Angle held it drew every Roll-in Point on the one Approach line); step 3 is
@@ -305,7 +310,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     grid(tuneField("Pumping G (G)", pumpG, "기본 4G · 수평 선회"), readout("pumpPath", "Pumping 경로", "선회반경 · 직선 · 시간"), readout("pumpEnd", "Pumping 후 #2", "공격 쪽 · 각도 · 거리")),
     el("div", { class: "design-graph-actions" }, pumpButton),
     pumpStatus,
-    sub("#2 Top View (#2 가능 영역 · 회색 = #1)"),
+    sub("#2 Angle Off 가용 범위 (Top View · 회색 = #1)"),
     followerRegionStatus,
     el("div", { class: "design-steps-shell" }, zoomable(followerSvg, POPUP_DESIGN_TOPVIEW_V0_1.canvas.width, POPUP_DESIGN_TOPVIEW_V0_1.canvas.height, { lead: [ipBottomButton2] })),
     grid(readout("regionAo2", "#2 가능 Angle Off", "VALID · WARNING"), readout("regionAtk2", "#2 가능 Attack Heading", "VALID · WARNING"), readout("regionTime2", "#1 Impact → #2 Release 범위 (s)", "− = Impact 전")),
@@ -367,6 +372,40 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     ]),
     followerCard,
   );
+  // ---- the aircraft bar (0.1.18): #1 / #2 each hide or show their own steps; #2's button only with a 2+ Flight ----
+  const HIDDEN_KEY = "offset-design-hidden-aircraft";
+  const hiddenAircraft = new Set();
+  try { JSON.parse(globalThis.localStorage?.getItem(HIDDEN_KEY) ?? "[]").forEach((n) => { if (n === 1 || n === 2) hiddenAircraft.add(n); }); } catch { /* storage may be blocked */ }
+  const leadGroup = el("div", { class: "design-aircraft-group", "data-design-aircraft-group": "1" });
+  const followerGroup = el("div", { class: "design-aircraft-group", "data-design-aircraft-group": String(FOLLOWER) });
+  cards[1].node.before(leadGroup);
+  leadGroup.append(cards[1].node, cards[2].node, cards[3].node, cards[4].node);
+  followerCard.before(followerGroup);
+  followerGroup.append(followerCard);
+  const aircraftBar = el("div", { class: "design-aircraft-bar", role: "group", "aria-label": "Design 기체 표시" }, el("span", { class: "design-aircraft-bar-label", text: "기체" }));
+  const aircraftButtons = new Map([[1, leadGroup], [FOLLOWER, followerGroup]]);
+  for (const [n, group] of aircraftButtons) {
+    const button = el("button", { class: "capture-button view-toggle", type: "button", "data-design-aircraft-toggle": String(n), "aria-pressed": "true", title: `#${n} 단계 숨기기 / 보이기`, text: `#${n}` });
+    button.addEventListener("click", () => {
+      if (hiddenAircraft.has(n)) hiddenAircraft.delete(n); else hiddenAircraft.add(n);
+      try { globalThis.localStorage?.setItem(HIDDEN_KEY, JSON.stringify([...hiddenAircraft])); } catch { /* per-viewer convenience only */ }
+      syncAircraftBar();
+      if (n === FOLLOWER && !hiddenAircraft.has(n)) { scheduleFollowerRegion(); renderFollowerRegion(); renderFollower(); }
+    });
+    aircraftBar.append(button);
+    group.__button = button;
+  }
+  statusLine.before(aircraftBar);
+  function syncAircraftBar() {
+    const size = Number(answer?.input?.flightSize ?? 1);
+    for (const [n, group] of aircraftButtons) {
+      const on = !hiddenAircraft.has(n);
+      group.__button.hidden = n > size;
+      group.__button.setAttribute("aria-pressed", String(on));
+      group.__button.classList.toggle("active", on);
+      group.hidden = !on;
+    }
+  }
   host.prepend(root);
 
   // ---- the page's controls ----
@@ -474,6 +513,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     const pub = ar?.result?.profile?.public ?? {};
     const resolved = ar?.result?.resolved ?? {};
     const approachSec = ar?.result?.timing?.approachSec;
+    syncAircraftBar();
     syncLinks();
     syncLeadSide();
     const notes = [...(ar?.errors ?? []), ...(ar?.warnings ?? [])];
@@ -525,6 +565,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
   const AUTO_ORDER = ["angleOffTime", "angleOff", "offsetAngle", "actionRange", "trackingTime", "followerDive", "trackingTimeMin", "leadAngleOff", "leadDive", "rollInAltitude", "formationDistance", "formationBearing"];
   const KNOB_LABEL = { angleOffTime: "#2 Angle Off (TIME #1)", formationDistance: "#2 Formation 거리", formationBearing: "#2 Formation 각도", angleOff: "#2 Angle Off", offsetAngle: "#2 Offset Angle", actionRange: "#2 Action Range", trackingTime: "#2 Tracking Time → 3 s", followerDive: "#2 Dive (Track 3 s)", trackingTimeMin: "#2 Tracking Time → 2 s", leadAngleOff: "#1 Angle Off", leadDive: "#1 Dive", rollInAltitude: "#2 Roll-in Altitude" };
   const TRACK_KNOBS = new Set(["trackingTime", "followerDive", "trackingTimeMin"]);
+  const LEAD_FALLBACK = ["leadAngleOff", "leadDive"];
   let altChangeLocked = true;
   altLock.addEventListener("click", (event) => {
     event.preventDefault();
@@ -739,14 +780,18 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     // 자동 (owner 2026-11-23, 0.1.11): #2's Angle Off / Roll-in position, then #2's Tracking Time → 3 s, Dive at 3 s,
     // Tracking Time → 2 s, then #1's Angle Off / Dive, then #2's altitude (its LOCK released); the first that fits is
     // used, else the closest of all.
-    const order = knob === "auto" ? AUTO_ORDER.filter((k) => k !== "rollInAltitude" || !altChangeLocked) : [knob];
+    // 0.1.18 (owner 2026-12-15, "2번기 타이밍 맞출 때 해가 없으면 1번기 조건도 바꿔줘"): a knob picked by hand that finds no
+    // solution goes on to #1's Angle Off, then #1's Dive Angle (the auto order's own #1 knobs). A #1 knob taken as a
+    // fallback is used only when it fits (OK); the picked knob's closest answer stays the closest otherwise.
+    const order = knob === "auto" ? AUTO_ORDER.filter((k) => k !== "rollInAltitude" || !altChangeLocked) : [knob, ...LEAD_FALLBACK.filter((k) => k !== knob)];
     let r = null;
     let lastFailure = "";
     const missed = [];
     for (const k of order) {
-      timeStatus.textContent = `시간 맞추는 중… (${KNOB_LABEL[k]})`;
+      const fallback = knob !== "auto" && k !== knob;
+      timeStatus.textContent = `시간 맞추는 중… (${KNOB_LABEL[k]}${fallback ? " · 해가 없어 #1 조건 변경" : ""})`;
       const res = await tunePool.point(base, { number: FOLLOWER, request: { value, knob: k, trackFromSec: baseSnap.trackingTimeSec } }, "followerTime");
-      if (res && res.status !== "FAILED" && Number.isFinite(res.value) && (!r || Math.abs(res.achieved - value) < Math.abs(r.achieved - value))) r = res;
+      if (res && res.status !== "FAILED" && Number.isFinite(res.value) && (!fallback || res.status === "OK") && (!r || Math.abs(res.achieved - value) < Math.abs(r.achieved - value))) r = res;
       if (res?.status === "FAILED" && res.message) lastFailure = `${KNOB_LABEL[k]}: ${res.message}`;
       if (res?.status === "OK") break;
       missed.push(KNOB_LABEL[k]);
@@ -815,7 +860,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
       followerDive: `#2 Dive 입력 ${baseSnap.diveAngleDeg}° → 적용 ${r.value.toFixed(1)}° · Tracking 입력 ${baseSnap.trackingTimeSec} s → ${r.trackingTimeSec?.toFixed(1)} s`,
       rollInAltitude: `#2 Roll-in Altitude ${Math.round(r.value).toLocaleString("en-US")} ft${r.pitch ? ` · 요구 피치 ${r.pitch.requiredPitchDeg >= 0 ? "+" : ""}${r.pitch.requiredPitchDeg.toFixed(1)}° (${r.pitch.deltaFt >= 0 ? "+" : ""}${Math.round(r.pitch.deltaFt).toLocaleString("en-US")} ft / ${r.pitch.groundNm.toFixed(1)} NM, ${Math.round(r.pitch.verticalFpm).toLocaleString("en-US")} fpm, Approach 시작 → Roll-in 3초 전, 등속)` : ""}`,
     }[r.knob] ?? `${r.key} ${r.value}`;
-    timeStatus.textContent = `${label} 입력 → #1 Impact 기준 Release ${Number.isFinite(flown) ? `${flown >= 0 ? "+" : ""}${flown.toFixed(1)}` : "-"} s (목표 ${r.want}) · 계산 ${r.runs}회, ${((performance.now() - started) / 1000).toFixed(1)} s${r.status === "CLOSEST" ? ` · ${r.message}` : ""}${knob === "auto" && missed.length && r.status === "OK" ? ` · 앞 단계(${missed.join(", ")})로는 안 맞음` : ""}`;
+    timeStatus.textContent = `${label} 입력 → #1 Impact 기준 Release ${Number.isFinite(flown) ? `${flown >= 0 ? "+" : ""}${flown.toFixed(1)}` : "-"} s (목표 ${r.want}) · 계산 ${r.runs}회, ${((performance.now() - started) / 1000).toFixed(1)} s${r.status === "CLOSEST" ? ` · ${r.message}` : ""}${missed.length && r.status === "OK" && (knob === "auto" || r.knob !== knob) ? ` · 앞 단계(${missed.join(", ")})로는 안 맞음` : ""}`;
   }));
 
   // ---- step 3: Fine tune ----
@@ -1117,7 +1162,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     return JSON.stringify(b, round);
   };
   function scheduleFollowerRegion() {
-    if (!active || !followerPool || isVip() || Number(answer?.input?.flightSize ?? 1) < FOLLOWER) return;
+    if (!active || !followerPool || isVip() || hiddenAircraft.has(FOLLOWER) || Number(answer?.input?.flightSize ?? 1) < FOLLOWER) return;
     let base;
     try { base = followerTimeBaseline(answer, FOLLOWER); } catch { return; }
     delete base.edits;
@@ -1178,11 +1223,26 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     setOut("regionTime2", times.length ? `${sg(Math.min(...times))} ~ ${sg(Math.max(...times))}` : done ? "없음" : "-");
   }
 
+  // 0.1.18 (owner 2026-12-15): #2's Offset Angle LOCK, Angle #1 and Attack Heading LOCK start released when Design opens
+  // (once per page; a LOCK the user sets afterwards stays, and Echelon / Bracket still LOCKs the heading it types).
+  let followerLocksDefaulted = false;
+  function releaseFollowerDefaultLocks() {
+    if (followerLocksDefaulted || !active || Number(answer?.input?.flightSize ?? 1) < FOLLOWER || !followerMain("offsetAngleLocked")) return;
+    run(async () => {
+      followerLocksDefaulted = true;
+      for (const key of ["offsetAngleLocked", "sameAngleAsLead", "attackHeadingLocked"]) {
+        const main = followerMain(key);
+        if (main && pressed(main)) { const answered = nextAnswer(); main.click(); await settled(answered); }
+      }
+    });
+  }
+
   offsetUi.onFlightAnswer?.((next) => {
     answer = next;
     const done = waiting;
     waiting = [];
     render();
+    releaseFollowerDefaultLocks();
     scheduleRegion();
     scheduleMap();
     scheduleFollowerRegion();
@@ -1191,7 +1251,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
   });
   return {
     root,
-    activate() { active = true; answer = offsetUi.flightAnswer?.() ?? answer; render(); scheduleRegion(); scheduleMap(); scheduleFollowerRegion(); renderFollowerRegion(); },
+    activate() { active = true; answer = offsetUi.flightAnswer?.() ?? answer; render(); releaseFollowerDefaultLocks(); scheduleRegion(); scheduleMap(); scheduleFollowerRegion(); renderFollowerRegion(); },
     // Leaving the Design tab (owner 2026-11-28, "디자이너 빠져나가면 계산 중지"): the automatic calculations (step-3 region,
     // VRP map, #2 Top View) stop and an unfinished one is dropped, so it runs again on the next entry. Fine tune and
     // time matching, which the user started and which type into the page, finish.
