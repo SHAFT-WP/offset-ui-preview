@@ -13,6 +13,8 @@ import { OFFSET_SWEEP_INPUTS, OFFSET_SWEEP_OUTPUTS, sweepBaseline, sweepInputInM
 // conditions with the Top View region, Fine tune) on top; the graph stays below.
 // 0.1.2 (owner 2026-11-23): steps UI 0.1.1 (the #2 step); the pool answers "followerTime" too.
 export const OFFSET_DESIGN_GRAPH_V0_1 = Object.freeze({ id: "offset-design-graph-v1.1", version: "1.1" });
+// 2026-12-16 (owner, "디자인 탭에서 #2에 오프셋 앵글오프 테이블이 없네"): steps UI with the #2 Action Range × Angle Off map; its own pool
+// ("followerMap", two Workers at most).
 // 0.1.19 (owner 2026-12-15): steps UI 0.1.18 (#1 / #2 aircraft bar, #2 Angle Off possible region heading, #2 default LOCKs released, #1 fallback in time matching).
 // 0.1.16 (owner 2026-11-28, "디자이너 빠져나가면 계산 중지"): pool.stop() — leaving the Design tab drops the queue and
 // terminates the running Workers; an unfinished graph is drawn again on the next entry.
@@ -72,9 +74,10 @@ function niceStep(span, count) {
   return (m >= 5 ? 10 : m >= 2 ? 5 : m >= 1 ? 2 : 1) * p;
 }
 
-// The point pool: Workers side by side, or the sweep module in-thread.
-function createPool() {
-  const size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+// The point pool: Workers side by side, or the sweep module in-thread. limit = the most Workers (the #2 map's pool takes 2:
+// its points are whole-Flight solves and it runs beside the others).
+function createPool(limit = 4) {
+  const size = Math.max(1, Math.min(limit, (navigator.hardwareConcurrency || 2) - 1));
   let workers = null;
   let inThread = null;
   const queue = [];
@@ -104,6 +107,7 @@ function createPool() {
         : job.kind === "regionHeld" ? import(REGION_URL.href).then((m) => m.heldAltitudeSolutions(job.base, job.assignments.points, job.assignments.offsetAngleDeg))
         : job.kind === "fineTune" ? import(FINE_TUNE_URL.href).then((m) => m.fineTune(job.base, job.assignments))
         : job.kind === "followerRegion" ? import(FOLLOWER_REGION_URL.href).then((m) => m.followerRegionPoint(job.base, job.assignments.number, job.assignments.angleOffDeg))
+        : job.kind === "followerMap" ? import(FOLLOWER_REGION_URL.href).then((m) => m.followerMapPoint(job.base, job.assignments.number, job.assignments.actionRangeNm, job.assignments.angleOffDeg))
         : job.kind === "followerTime" ? import(FOLLOWER_TIME_URL.href).then((m) => m.solveFollowerReleaseTime(job.base, job.assignments.number, job.assignments.request)) : inThread.then((m) => m.sweepPoint(job.base, job.assignments)))
         .catch((error) => ({ status: "FAILED", messages: [error?.message ?? String(error)], y: {} }))
         .then((point) => { busy.delete("thread"); job.resolve(point); pump(); }), 0);
@@ -176,7 +180,7 @@ export function mountOffsetDesignGraph({ host, offsetUi }) {
   );
 
   // The planning steps above the graph (prepended into the same host), each with its own point pool.
-  const wizard = mountOffsetDesignSteps({ host, offsetUi, regionPool: createPool(), tunePool: createPool(), mapPool: createPool(), followerPool: createPool() });
+  const wizard = mountOffsetDesignSteps({ host, offsetUi, regionPool: createPool(), tunePool: createPool(), mapPool: createPool(), followerPool: createPool(), followerMapPool: createPool(2) });
   let answer = null;
   let base = null;
   let mode = "time";

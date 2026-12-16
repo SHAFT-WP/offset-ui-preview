@@ -22,6 +22,9 @@ import { installSvgViewport } from "./common/diagram/svg-viewport-v1.1.mjs?v=1.1
 // a target (− = before the impact) with #1's Bomb TOF beside it, #2's Offset fields with their LOCKs (copies of the #2
 // slot's fields), and "시간 맞추기" (offset-follower-time-v1.1: #2's Angle Off or its Roll-in position).
 export const OFFSET_DESIGN_STEPS_UI_V0_1 = Object.freeze({ id: "offset-design-steps-ui-v1.1", version: "1.1" });
+// 2026-12-16 (owner, "디자인 탭에서 #2에 오프셋 앵글오프 테이블이 없네"): step 5 opens with #2's Action Range × Angle Off map (5-1, the
+// counterpart of step 3's VRP × Angle Off map: colour = #2's Offset Angle, a target Offset Angle line, a cell or a target
+// button applies Action Range LOCK + Angle Off LOCK to #2), then its Top View (5-2).
 // 0.1.18 (owner 2026-12-15): the Design tab holds the Element's #2 beside #1 — a #1 / #2 bar hides or shows each aircraft's
 // steps (#2 only when the Flight has two or more; the choice is kept in this browser); #2's step is headed by its Angle Off
 // possible region like #1's step 3; opening Design releases #2's Offset Angle LOCK, Angle #1 and Attack Heading LOCK once
@@ -133,7 +136,7 @@ const LINK_LOCKS = Object.freeze({
 const mainOf = (selector, host) => [...document.querySelectorAll(selector)].find((node) => !host.contains(node) && !node.closest(".flight-slot")) ?? null;
 const pressed = (button) => button?.getAttribute("aria-pressed") === "true";
 
-export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tunePool = null, mapPool = null, followerPool = null }) {
+export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tunePool = null, mapPool = null, followerPool = null, followerMapPool = null }) {
   const root = el("section", { class: "design-wizard", "data-design-wizard": "" });
   const statusLine = el("p", { class: "design-graph-status", role: "status", text: "-" });
   const outs = new Map();
@@ -199,6 +202,16 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
   followerSvg.setAttribute("role", "img");
   followerSvg.setAttribute("aria-label", "Top View possible region of #2 with #1");
   const followerRegionStatus = el("p", { class: "design-graph-status", role: "status", "data-design-follower-region-status": "", text: "" });
+  // Step 5-1: #2's Action Range × Angle Off map (owner 2026-12-16), the Offset Angle of every pair.
+  const followerMapSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  followerMapSvg.setAttribute("class", "design-steps-svg design-vrp-map-svg");
+  followerMapSvg.setAttribute("data-design-follower-map", "");
+  followerMapSvg.setAttribute("role", "img");
+  followerMapSvg.setAttribute("aria-label", "#2 Action Range by Angle Off map of the Offset Angle");
+  const followerMapStatus = el("p", { class: "design-graph-status", role: "status", "data-design-follower-map-status": "", text: "#2 Action Range × Angle Off 지도: Design 탭을 열면 계산합니다." });
+  const followerMapTargets = el("div", { class: "design-map-targets", "data-design-follower-map-targets": "" }, el("span", { class: "unit", text: "-" }));
+  const followerTargetOa = el("input", { type: "text", inputmode: "decimal", "aria-label": "#2 목표 Offset Angle (deg)", "data-design-follower-target-oa": "" });
+  let followerTargetEdited = false;
   // Step 2 (owner 2026-11-24): the Offset Angle wanted. Its Roll-in Altitude make-up is step 4's (0.1.15).
   const targetOa = el("input", { type: "text", inputmode: "decimal", "aria-label": "Offset Angle (deg)", "data-design-target-oa": "" });
   let targetEdited = false;
@@ -310,7 +323,13 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     grid(tuneField("Pumping G (G)", pumpG, "기본 4G · 수평 선회"), readout("pumpPath", "Pumping 경로", "선회반경 · 직선 · 시간"), readout("pumpEnd", "Pumping 후 #2", "공격 쪽 · 각도 · 거리")),
     el("div", { class: "design-graph-actions" }, pumpButton),
     pumpStatus,
-    sub("#2 Angle Off 가용 범위 (Top View · 회색 = #1)"),
+    sub("5-1 #2 Action Range × Angle Off 지도"),
+    el("p", { class: "flight-draft-note", text: "칸 색 = #2 Offset Angle (진할수록 큼) · 빨간 점 = 목표 Offset Angle이 나오는 곳 · 테두리 원 = 지금 값 · 칸이나 아래 버튼을 누르면 #2에 적용 (Action Range LOCK + Angle Off LOCK, Angle #1 · Time #1 해제) · #2의 다른 조건은 그대로" }),
+    followerMapStatus,
+    el("div", { class: "design-steps-shell" }, zoomable(followerMapSvg, OFFSET_DESIGN_VRP_MAP_V0_1.canvas.width, OFFSET_DESIGN_VRP_MAP_V0_1.canvas.height)),
+    grid(tuneField("#2 목표 Offset Angle (deg)", followerTargetOa, "기본 = 지금 #2 값 · 빨간 점이 이 값을 따라갑니다")),
+    el("div", { class: "field" }, el("span", { text: "목표 Offset Angle이 되는 #2 Action Range / Angle Off (누르면 적용)" }), followerMapTargets),
+    sub("5-2 #2 Angle Off 가용 범위 (Top View · 회색 = #1)"),
     followerRegionStatus,
     el("div", { class: "design-steps-shell" }, zoomable(followerSvg, POPUP_DESIGN_TOPVIEW_V0_1.canvas.width, POPUP_DESIGN_TOPVIEW_V0_1.canvas.height, { lead: [ipBottomButton2] })),
     grid(readout("regionAo2", "#2 가능 Angle Off", "VALID · WARNING"), readout("regionAtk2", "#2 가능 Attack Heading", "VALID · WARNING"), readout("regionTime2", "#1 Impact → #2 Release 범위 (s)", "− = Impact 전")),
@@ -390,7 +409,8 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
       if (hiddenAircraft.has(n)) hiddenAircraft.delete(n); else hiddenAircraft.add(n);
       try { globalThis.localStorage?.setItem(HIDDEN_KEY, JSON.stringify([...hiddenAircraft])); } catch { /* per-viewer convenience only */ }
       syncAircraftBar();
-      if (n === FOLLOWER && !hiddenAircraft.has(n)) { scheduleFollowerRegion(); renderFollowerRegion(); renderFollower(); }
+      if (n === FOLLOWER && hiddenAircraft.has(n)) dropFollowerMap();
+      if (n === FOLLOWER && !hiddenAircraft.has(n)) { scheduleFollowerRegion(); renderFollowerRegion(); renderFollower(); scheduleFollowerMap(); renderFollowerMap(); }
     });
     aircraftBar.append(button);
     group.__button = button;
@@ -547,6 +567,7 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     setOut("pickOa", Number.isFinite(ar?.result?.geometry?.offsetAngleDeg) ? one(Math.abs(ar.result.geometry.offsetAngleDeg)) : "-");
     renderRegionStep(ar);
     if (vrpMap) renderMapStep(ar);
+    if (followerMap) renderFollowerMap(); // the cells / target buttons are pressable again when a job ends
     syncTune(ar);
     renderFollower();
     for (const n of [1, 2, 3]) {
@@ -1223,6 +1244,146 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     setOut("regionTime2", times.length ? `${sg(Math.min(...times))} ~ ${sg(Math.max(...times))}` : done ? "없음" : "-");
   }
 
+  // ---- step 5-1: the #2 Action Range × Angle Off map (owner 2026-12-16, "디자인 탭에서 #2에 오프셋 앵글오프 테이블이 없네") ----
+  // Step 3's VRP × Angle Off map for #2: its Action Range (Target → its Action Point, a row) and Angle Off (a column) both
+  // LOCKed, one Flight solve each (offset-follower-region followerMapPoint), the colour = #2's Offset Angle. #1 and #2's other
+  // conditions stay as the page has them; Angle #1 and Time #1 are off in every cell (the cell sets the Action Range itself).
+  // Only #1 and #2 are flown (#3 / #4 do not move #2).
+  let followerMap = null; // { signature, rows, cells, done, total, ms }
+  let followerMapJob = 0;
+  let followerMapTimer = null;
+  const wantFollowerOa = () => Math.abs(Number(followerTargetOa.value));
+  const followerSide = () => answer?.output?.aircraftResults?.[FOLLOWER]?.result?.geometry?.direction?.rollDirection ?? null;
+  const followerActionNow = () => Number(answer?.output?.aircraftResults?.[FOLLOWER]?.result?.resolved?.actionRangeNm ?? answer?.input?.aircraft?.[FOLLOWER]?.values?.actionRangeNm);
+  const followerMapBase = () => {
+    const base = followerTimeBaseline(answer, FOLLOWER);
+    delete base.edits;
+    base.flightSize = FOLLOWER;
+    for (const n of Object.keys(base.aircraft)) if (Number(n) > FOLLOWER) delete base.aircraft[n];
+    return base;
+  };
+  // #2's own Angle Off / heading / Offset values and LOCKs do not change the map (each cell sets them), nor do the values the BE
+  // writes back as results (derivedKeys, the IAA: a cell pressed moves them); the side its Attack Heading is on does (the BE
+  // keeps that Roll-in side), and so does the rest of the Flight.
+  const followerMapSignatureOf = (base) => {
+    const b = structuredClone(base);
+    const r = b.aircraft?.[FOLLOWER];
+    if (r) {
+      for (const key of [...(r.derivedKeys ?? []), "iaaDeg", "angleOffDeg", "attackHeadingDeg", "offsetAngleDeg", "actionRangeNm", "approachRangeNm"]) delete r.values?.[key];
+      delete r.derivedKeys;
+      if (r.options) for (const key of ["angleOffLocked", "attackHeadingLocked", "offsetAngleLocked", "actionRangeLocked", "approachRangeLocked", "sameAngleAsLead", "sameTimeAsLead"]) delete r.options[key];
+      if (r.state) delete r.state.driver;
+    }
+    return JSON.stringify([b, followerSide()], round);
+  };
+  const followerMapRows = (cur) => {
+    const c = Math.round(Number.isFinite(cur) ? cur : 7);
+    const from = Math.max(1, c - 5);
+    return Array.from({ length: 11 }, (_, i) => from + i);
+  };
+  function scheduleFollowerMap() {
+    if (!active || !followerMapPool || isVip() || hiddenAircraft.has(FOLLOWER) || Number(answer?.input?.flightSize ?? 1) < FOLLOWER) return;
+    let base;
+    try { base = followerMapBase(); } catch { return; }
+    const signature = followerMapSignatureOf(base);
+    const cur = followerActionNow();
+    const rows = followerMapRows(cur);
+    // An Action Range outside the drawn rows redraws the rows; otherwise the same map stays.
+    clearTimeout(followerMapTimer); // a change that came back to the drawn map's own conditions needs no new run
+    if (followerMap?.signature === signature && (!Number.isFinite(cur) || followerMap.rows.includes(Math.round(cur)))) return;
+    followerMapTimer = setTimeout(() => runFollowerMap(base, rows, signature), 1100);
+  }
+  async function runFollowerMap(base, rows, signature) {
+    const id = ++followerMapJob;
+    followerMapPool.clear();
+    const started = performance.now();
+    const cells = [];
+    followerMap = { signature, rows, cells, done: 0, total: rows.length * MAP_AO.length, ms: 0 };
+    renderFollowerMap();
+    let queued = false;
+    // Coarse first (every 30° from 10° and every other row), so the map shows early.
+    const jobs = rows.flatMap((r, ri) => MAP_AO.map((ao) => [r, ao, (ao % 30 === 10 && ri % 2 === 0) ? 0 : 1])).sort((a, b) => a[2] - b[2]);
+    await Promise.all(jobs.map(([r, ao]) => followerMapPool.point(base, { number: FOLLOWER, actionRangeNm: r, angleOffDeg: ao }, "followerMap").then((cell) => {
+      if (id !== followerMapJob || !cell) return;
+      cells.push({ ...cell, actionRangeNm: r, angleOffDeg: ao });
+      followerMap.done += 1;
+      if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (id === followerMapJob) renderFollowerMap(); }); }
+    })));
+    if (id !== followerMapJob) return;
+    followerMap.ms = performance.now() - started;
+    renderFollowerMap();
+  }
+  // An unfinished map is dropped (it is drawn again when #2 is shown / Design is entered again).
+  function dropFollowerMap() {
+    clearTimeout(followerMapTimer);
+    if (followerMap && !(followerMap.ms > 0)) { followerMapJob += 1; followerMap = null; followerMapPool?.clear?.(); }
+  }
+  followerTargetOa.addEventListener("input", () => { followerTargetEdited = true; renderFollowerMap(); });
+  function renderFollowerMap() {
+    if (followerCard.hidden) return;
+    const ar2 = answer?.output?.aircraftResults?.[FOLLOWER];
+    const g2 = ar2?.result?.geometry;
+    if (!followerTargetEdited && document.activeElement !== followerTargetOa) followerTargetOa.value = Number.isFinite(g2?.offsetAngleDeg) ? Math.abs(g2.offsetAngleDeg).toFixed(1) : "";
+    if (isVip()) { followerMapStatus.textContent = "VIP 모드: 지도는 VRP 모드에서 그립니다."; followerMapSvg.replaceChildren(); setFollowerTargets("-"); return; }
+    if (!followerMap) { followerMapStatus.textContent = followerMapPool ? "#2 Action Range × Angle Off 지도: 계산 대기" : "-"; return; }
+    const side = g2?.direction?.rollDirection ?? null;
+    // Only the Roll-in side #2 flies is a possible region (as on its Top View).
+    const cells = followerMap.cells.filter((c) => !side || !c.rollDirection || c.rollDirection === side);
+    const out = renderVrpMap(followerMapSvg, cells, {
+      vrps: followerMap.rows, angleOffs: MAP_AO, targetOffsetAngleDeg: wantFollowerOa(),
+      current: g2 ? { actionRangeNm: followerActionNow(), angleOffDeg: g2.angleOffDeg } : null,
+      onPick: busy ? null : pickFollowerCell,
+      rowKey: "actionRangeNm", rowName: "#2 Action Range", rowAxisLabel: "#2 Action Range (NM)",
+      title: "#2 Action Range × Angle Off · 칸 색 = #2 Offset Angle", hatchId: "follower-map-hatch",
+      pickHint: "이 Action Range와 Angle Off를 #2에 넣음",
+      tooltipTail: (c) => (Number.isFinite(c.releaseFromLeadImpactSec) ? ` · #1 Impact → #2 Release ${c.releaseFromLeadImpactSec >= 0 ? "+" : ""}${c.releaseFromLeadImpactSec.toFixed(1)} s` : ""),
+    });
+    followerMapSvg.__onView = (box) => pinVrpMap(followerMapSvg, box);
+    followerMapSvg.__viewport?.refresh();
+    const done = followerMap.done >= followerMap.total && followerMap.ms > 0;
+    followerMapStatus.textContent = done
+      ? `#2 Action Range ${followerMap.rows[0]}–${followerMap.rows.at(-1)} NM × Angle Off ${MAP_AO[0]}–${MAP_AO.at(-1)}° · ${followerMap.total}칸 ${(followerMap.ms / 1000).toFixed(1)} s${side ? ` · #2 Roll-in ${SIDE_LR[side]}` : ""} · 칸에 마우스를 올리면 값, 누르면 적용`
+      : `#2 Action Range × Angle Off 지도 계산 중 ${followerMap.done} / ${followerMap.total}`;
+    const crossings = [...(out?.crossings ?? [])].sort((a, b) => a.actionRangeNm - b.actionRangeNm || a.angleOffDeg - b.angleOffDeg);
+    if (!(wantFollowerOa() > 0)) setFollowerTargets("#2 목표 Offset Angle을 넣으세요");
+    else if (crossings.length) setFollowerTargets(crossings);
+    else setFollowerTargets(done ? `이 범위에 #2 Offset Angle ${wantFollowerOa()}°가 되는 곳이 없습니다` : "-");
+  }
+  // The target crossings, one button each ("Action Range 5 NM → Angle Off 47°"); pressing applies it as a map cell would.
+  function setFollowerTargets(list) {
+    if (!Array.isArray(list)) { followerMapTargets.replaceChildren(el("span", { class: "unit", text: list })); return; }
+    followerMapTargets.replaceChildren(...list.map((c) => {
+      const ao = Math.round(c.angleOffDeg * 10) / 10;
+      const b = el("button", { class: "capture-button design-map-target", type: "button", "data-design-follower-map-target": `${c.actionRangeNm}/${ao}`, text: `Action Range ${c.actionRangeNm} NM → Angle Off ${ao.toFixed(1)}°` });
+      b.disabled = busy;
+      b.addEventListener("click", () => pickFollowerCell({ actionRangeNm: c.actionRangeNm, angleOffDeg: ao, offsetAngleDeg: wantFollowerOa() }));
+      return b;
+    }));
+  }
+  // A cell pressed: its Action Range and Angle Off go into #2's own fields with both LOCKs on (Angle #1, Time #1, the Offset
+  // Angle / Attack Heading / Approach LOCKs off, so the BE solves them as the cell did), and its Offset Angle becomes the target.
+  function pickFollowerCell(cell) {
+    run(async () => {
+      followerTargetOa.value = Math.abs(cell.offsetAngleDeg).toFixed(1);
+      followerTargetEdited = true;
+      const lockTo = async (key, on) => { const main = followerMain(key); if (main && pressed(main) !== on) { const answered = nextAnswer(); main.click(); await settled(answered); } };
+      const typeTo = async (key, text) => {
+        const main = followerMain(key);
+        if (!main || main.value === text) return;
+        const answered = nextAnswer();
+        main.value = text;
+        main.dispatchEvent(new Event("input", { bubbles: true }));
+        main.dispatchEvent(new Event("change", { bubbles: true }));
+        await settled(answered);
+      };
+      for (const key of ["sameAngleAsLead", "sameTimeAsLead", "offsetAngleLocked", "attackHeadingLocked", "approachRangeLocked"]) await lockTo(key, false);
+      await lockTo("angleOffLocked", true);
+      await typeTo("angleOffDeg", String(cell.angleOffDeg));
+      await typeTo("actionRangeNm", String(cell.actionRangeNm));
+      await lockTo("actionRangeLocked", true);
+    });
+  }
+
   // 0.1.18 (owner 2026-12-15): #2's Offset Angle LOCK, Angle #1 and Attack Heading LOCK start released when Design opens
   // (once per page; a LOCK the user sets afterwards stays, and Echelon / Bracket still LOCKs the heading it types).
   let followerLocksDefaulted = false;
@@ -1247,23 +1408,25 @@ export function mountOffsetDesignSteps({ host, offsetUi, regionPool = null, tune
     scheduleMap();
     scheduleFollowerRegion();
     renderFollowerRegion();
+    scheduleFollowerMap();
+    renderFollowerMap();
     done.forEach((resolve) => resolve());
   });
   return {
     root,
-    activate() { active = true; answer = offsetUi.flightAnswer?.() ?? answer; render(); releaseFollowerDefaultLocks(); scheduleRegion(); scheduleMap(); scheduleFollowerRegion(); renderFollowerRegion(); },
+    activate() { active = true; answer = offsetUi.flightAnswer?.() ?? answer; render(); releaseFollowerDefaultLocks(); scheduleRegion(); scheduleMap(); scheduleFollowerRegion(); renderFollowerRegion(); scheduleFollowerMap(); renderFollowerMap(); },
     // Leaving the Design tab (owner 2026-11-28, "디자이너 빠져나가면 계산 중지"): the automatic calculations (step-3 region,
     // VRP map, #2 Top View) stop and an unfinished one is dropped, so it runs again on the next entry. Fine tune and
     // time matching, which the user started and which type into the page, finish.
     deactivate() {
       active = false;
-      clearTimeout(regionTimer); clearTimeout(mapTimer); clearTimeout(followerTimer);
+      clearTimeout(regionTimer); clearTimeout(mapTimer); clearTimeout(followerTimer); dropFollowerMap();
       if (region && !(region.ms > 0)) { regionJob += 1; region = null; }
       if (vrpMap && !(vrpMap.ms > 0)) { mapJob += 1; vrpMap = null; }
       if (followerRegion && !(followerRegion.ms > 0)) { followerJob += 1; followerRegion = null; }
-      regionPool?.stop?.(); mapPool?.stop?.(); followerPool?.stop?.();
+      regionPool?.stop?.(); mapPool?.stop?.(); followerPool?.stop?.(); followerMapPool?.stop?.();
     },
     // Read-only hook for the browser checks.
-    state: () => ({ busy, map: vrpMap && { done: vrpMap.done, total: vrpMap.total, ms: vrpMap.ms, vrps: vrpMap.vrps, flying: vrpMap.cells.filter((c) => c.level !== "bad").length }, confirmed: { 1: confirmed[1](), 2: confirmed[2](), 3: confirmed[3]() }, region: region && { done: region.done, total: region.total, ms: region.ms, rollInFree: region.rollInFree, offsetAngleDeg: region.offsetAngleDeg, summary: regionSummary(drawnPoints()), solutions: region.solutions.map((p) => p.angleOffDeg), fitting: drawnPoints().filter((p) => p.level !== "bad").map((p) => p.angleOffDeg) } }),
+    state: () => ({ busy, map: vrpMap && { done: vrpMap.done, total: vrpMap.total, ms: vrpMap.ms, vrps: vrpMap.vrps, flying: vrpMap.cells.filter((c) => c.level !== "bad").length }, followerMap: followerMap && { done: followerMap.done, total: followerMap.total, ms: followerMap.ms, rows: followerMap.rows, flying: followerMap.cells.filter((c) => c.level === "ok" || c.level === "warn").length }, confirmed: { 1: confirmed[1](), 2: confirmed[2](), 3: confirmed[3]() }, region: region && { done: region.done, total: region.total, ms: region.ms, rollInFree: region.rollInFree, offsetAngleDeg: region.offsetAngleDeg, summary: regionSummary(drawnPoints()), solutions: region.solutions.map((p) => p.angleOffDeg), fitting: drawnPoints().filter((p) => p.level !== "bad").map((p) => p.angleOffDeg) } }),
   };
 }

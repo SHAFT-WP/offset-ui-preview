@@ -3,7 +3,7 @@
 // DED, every output tab showing the one shared set of shown aircraft (owner 2026-10-27: the Wheel as BOX's page).
 // Speed conversions under every kcas / Mach speed input (owner 2026-11-24), shared by all BE pages.
 import "../shared/speed-readout-v1.1.mjs?v=1.1";
-import { wheelIndexUi } from "./controller-v1.1.mjs?v=c8acce1e9091";
+import { wheelIndexUi } from "./controller-v1.1.mjs?v=c7668ccd8f07";
 import { mountWideWorkspace } from "../shared/wide-workspace-v1.1.mjs?v=1.1";
 import { mountWheelDesign } from "./wheel-design-v1.1.mjs?v=1.1";
 

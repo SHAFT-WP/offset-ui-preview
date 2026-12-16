@@ -5,6 +5,8 @@
 // cells hatched, the wanted Offset Angle as a line through the cells where it is crossed, and the page's own VRP /
 // Angle Off as a ring. Reading it: pick a VRP row, follow it to the line, read the Angle Off; or pick an Offset Angle
 // (the colour) and see the VRP / Angle Off pairs that give it. Pure SVG drawing: no calculation, no storage.
+// 2026-12-16 (owner, "#2에 오프셋 앵글오프 테이블"): the same drawing serves step 5's #2 Action Range × Angle Off map — the row
+// key, the row name / axis label, the title and the hatch id are options (the defaults are the VRP map's).
 export const OFFSET_DESIGN_VRP_MAP_V0_1 = Object.freeze({ id: "offset-design-vrp-map-v1.1", version: "1.1", canvas: Object.freeze({ width: 640, height: 380 }) });
 
 const NS = "http://www.w3.org/2000/svg";
@@ -37,8 +39,15 @@ const surfaceIsDark = (svg) => {
 };
 
 // cells: [{ vrpRangeNm, angleOffDeg, offsetAngleDeg, level, attackHeadingDeg, approachRangeNm, approachSec, messages }]
-// options: { vrps, angleOffs, targetOffsetAngleDeg, current: { vrpRangeNm, angleOffDeg }, onPick(cell) }
-export function renderVrpMap(svg, cells, { vrps = [], angleOffs = [], targetOffsetAngleDeg = null, current = null, onPick = null } = {}) {
+// options: { vrps (the row values), angleOffs, targetOffsetAngleDeg, current: { vrpRangeNm, angleOffDeg }, onPick(cell),
+//   rowKey (the cell / current / crossing field of the row, default "vrpRangeNm"), rowName ("VRP"), rowAxisLabel ("VRP Range (NM)"),
+//   title, hatchId (one per svg: the pattern is looked up by id in the whole document), pickHint (the tooltip's last words),
+//   tooltipTail(cell) (more words for a flying cell's tooltip) }
+export function renderVrpMap(svg, cells, {
+  vrps = [], angleOffs = [], targetOffsetAngleDeg = null, current = null, onPick = null,
+  rowKey = "vrpRangeNm", rowName = "VRP", rowAxisLabel = "VRP Range (NM)", title = "VRP × Angle Off · 칸 색 = Offset Angle (Roll-in 고도 고정)", hatchId = "vrp-map-hatch",
+  pickHint = "이 VRP와 Angle Off를 넣음", tooltipTail = null,
+} = {}) {
   const { width: W, height: H } = OFFSET_DESIGN_VRP_MAP_V0_1.canvas;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.replaceChildren();
@@ -57,11 +66,10 @@ export function renderVrpMap(svg, cells, { vrps = [], angleOffs = [], targetOffs
   const Xc = (ao) => L + ((ao - angleOffs[0]) / (angleOffs.at(-1) - angleOffs[0])) * (pw - cw) + cw / 2;
   const Y = (v) => T + (row.get(v) + 0.5) * ch;
   const defs = svgEl("defs");
-  const hatch = svgEl("pattern", { id: "vrp-map-hatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+  const hatch = svgEl("pattern", { id: hatchId, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
   hatch.append(svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: dark ? "#1b1b19" : "#ffffff", "stroke-width": 2, opacity: 0.7 }));
   defs.append(hatch);
   svg.append(defs);
-  svg.append(svgEl("text", { x: 10, y: 20, "font-size": 13, "font-weight": 700, fill: ink }, "VRP × Angle Off · 칸 색 = Offset Angle (Roll-in 고도 고정)"));
   const flying = cells.filter((c) => (c.level === "ok" || c.level === "warn") && finite(c.offsetAngleDeg));
   const oas = flying.map((c) => Math.abs(c.offsetAngleDeg));
   const lo = oas.length ? Math.min(...oas) : 0, hi = oas.length ? Math.max(...oas) : 1;
@@ -70,19 +78,20 @@ export function renderVrpMap(svg, cells, { vrps = [], angleOffs = [], targetOffs
   for (const v of vrps) svg.append(svgEl("line", { x1: L, x2: L + pw, y1: Y(v), y2: Y(v), stroke: grid, "stroke-width": 1 }));
   const gap = 1; // surface gap between cells
   for (const c of cells) {
-    if (!col.has(c.angleOffDeg) || !row.has(c.vrpRangeNm)) continue;
-    const x = L + col.get(c.angleOffDeg) * cw, y = T + row.get(c.vrpRangeNm) * ch;
-    const g = svgEl("g", { "data-vrp-cell": `${c.vrpRangeNm}/${c.angleOffDeg}`, style: onPick && (c.level === "ok" || c.level === "warn") ? "cursor:pointer" : "" });
+    const rv = c[rowKey];
+    if (!col.has(c.angleOffDeg) || !row.has(rv)) continue;
+    const x = L + col.get(c.angleOffDeg) * cw, y = T + row.get(rv) * ch;
+    const g = svgEl("g", { "data-vrp-cell": `${rv}/${c.angleOffDeg}`, style: onPick && (c.level === "ok" || c.level === "warn") ? "cursor:pointer" : "" });
     const ok = c.level === "ok" || c.level === "warn";
     if (ok && finite(c.offsetAngleDeg)) {
       g.append(svgEl("rect", { x: x + gap, y: y + gap, width: Math.max(1, cw - 2 * gap), height: Math.max(1, ch - 2 * gap), rx: 2, fill: rampColor(tOf(c.offsetAngleDeg), dark) }));
-      if (c.level === "warn") g.append(svgEl("rect", { x: x + gap, y: y + gap, width: Math.max(1, cw - 2 * gap), height: Math.max(1, ch - 2 * gap), rx: 2, fill: "url(#vrp-map-hatch)" }));
+      if (c.level === "warn") g.append(svgEl("rect", { x: x + gap, y: y + gap, width: Math.max(1, cw - 2 * gap), height: Math.max(1, ch - 2 * gap), rx: 2, fill: `url(#${hatchId})` }));
     }
     // The hit target is the whole cell (bigger than the fill).
     const hit = svgEl("rect", { x, y, width: cw, height: ch, fill: "transparent" });
     hit.append(svgEl("title", {}, ok
-      ? `VRP ${c.vrpRangeNm} NM · Angle Off ${c.angleOffDeg}° → Offset Angle ${Math.abs(c.offsetAngleDeg).toFixed(1)}° · Attack ${String(Math.round(((c.attackHeadingDeg % 360) + 360) % 360)).padStart(3, "0")}° · Approach ${finite(c.approachRangeNm) ? c.approachRangeNm.toFixed(2) : "-"} NM${finite(c.approachSec) ? ` / ${c.approachSec.toFixed(1)} s` : ""}${c.level === "warn" ? " · WARNING" : ""}${onPick ? " · 누르면 이 VRP와 Angle Off를 넣음" : ""}`
-      : `VRP ${c.vrpRangeNm} NM · Angle Off ${c.angleOffDeg}° · 날 수 없음${c.messages?.[0] ? ` (${c.messages[0]})` : ""}`));
+      ? `${rowName} ${rv} NM · Angle Off ${c.angleOffDeg}° → Offset Angle ${Math.abs(c.offsetAngleDeg).toFixed(1)}° · Attack ${String(Math.round(((c.attackHeadingDeg % 360) + 360) % 360)).padStart(3, "0")}° · Approach ${finite(c.approachRangeNm) ? c.approachRangeNm.toFixed(2) : "-"} NM${finite(c.approachSec) ? ` / ${c.approachSec.toFixed(1)} s` : ""}${c.level === "warn" ? " · WARNING" : ""}${tooltipTail ? tooltipTail(c) : ""}${onPick ? ` · 누르면 ${pickHint}` : ""}`
+      : `${rowName} ${rv} NM · Angle Off ${c.angleOffDeg}° · 날 수 없음${c.messages?.[0] ? ` (${c.messages[0]})` : ""}`));
     g.append(hit);
     if (onPick && ok) g.addEventListener("click", () => onPick(c));
     svg.append(g);
@@ -92,25 +101,25 @@ export function renderVrpMap(svg, cells, { vrps = [], angleOffs = [], targetOffs
   const crossings = [];
   if (want > 0) {
     for (const v of vrps) {
-      const r = flying.filter((c) => c.vrpRangeNm === v).sort((a, b) => a.angleOffDeg - b.angleOffDeg);
+      const r = flying.filter((c) => c[rowKey] === v).sort((a, b) => a.angleOffDeg - b.angleOffDeg);
       for (let i = 1; i < r.length; i += 1) {
         const a = r[i - 1], b = r[i];
         if (b.angleOffDeg - a.angleOffDeg > (angleOffs[1] - angleOffs[0]) + 1e-6) continue;
         const da = Math.abs(a.offsetAngleDeg) - want, db = Math.abs(b.offsetAngleDeg) - want;
         if (da === 0 || Math.sign(da) !== Math.sign(db)) {
           const ao = a.angleOffDeg + (da / (da - db || 1)) * (b.angleOffDeg - a.angleOffDeg);
-          crossings.push({ vrpRangeNm: v, angleOffDeg: ao });
+          crossings.push({ [rowKey]: v, angleOffDeg: ao });
         }
       }
     }
     for (const p of crossings) {
-      svg.append(svgEl("circle", { cx: Xc(p.angleOffDeg), cy: Y(p.vrpRangeNm), r: 4, fill: accent, stroke: dark ? "#1b1b19" : "#ffffff", "stroke-width": 2, "data-vrp-cross": `${p.vrpRangeNm}/${p.angleOffDeg.toFixed(1)}` }));
+      svg.append(svgEl("circle", { cx: Xc(p.angleOffDeg), cy: Y(p[rowKey]), r: 4, fill: accent, stroke: dark ? "#1b1b19" : "#ffffff", "stroke-width": 2, "data-vrp-cross": `${p[rowKey]}/${p.angleOffDeg.toFixed(1)}` }));
     }
   }
   // The page's VRP / Angle Off (nearest cell centre in VRP, exact in Angle Off).
-  if (current && finite(current.vrpRangeNm) && finite(current.angleOffDeg)) {
-    const nearest = vrps.reduce((b, v) => (Math.abs(v - current.vrpRangeNm) < Math.abs(b - current.vrpRangeNm) ? v : b), vrps[0]);
-    if (Math.abs(nearest - current.vrpRangeNm) <= 0.5 && current.angleOffDeg >= angleOffs[0] && current.angleOffDeg <= angleOffs.at(-1)) {
+  if (current && finite(current[rowKey]) && finite(current.angleOffDeg)) {
+    const nearest = vrps.reduce((b, v) => (Math.abs(v - current[rowKey]) < Math.abs(b - current[rowKey]) ? v : b), vrps[0]);
+    if (Math.abs(nearest - current[rowKey]) <= 0.5 && current.angleOffDeg >= angleOffs[0] && current.angleOffDeg <= angleOffs.at(-1)) {
       svg.append(svgEl("circle", { cx: Xc(current.angleOffDeg), cy: Y(nearest), r: 7, fill: "none", stroke: ink, "stroke-width": 2, "data-vrp-current": "" }));
     }
   }
@@ -122,6 +131,8 @@ export function renderVrpMap(svg, cells, { vrps = [], angleOffs = [], targetOffs
   const screen = svgEl("g", { "data-pin": "screen" });
   screen.append(svgEl("rect", { x: 0, y: T + ph, width: W, height: H - T - ph, fill: surface }), svgEl("rect", { x: 0, y: 0, width: L, height: H, fill: surface }));
   svg.append(screen);
+  // The title is drawn after the left band, so its first words are not hidden under it (they were, 2026-12-16).
+  svg.append(svgEl("text", { x: 10, y: 20, "font-size": 13, "font-weight": 700, fill: ink }, title));
   const pinned = (mode, attrs, text) => svgEl("text", { ...attrs, "data-pin": mode }, text);
   // Axes: Angle Off below (every 30°), VRP Range left (every row).
   for (const a of angleOffs) if (a % 30 === 0) svg.append(pinned("x", { x: X(a), y: T + ph + 14, "text-anchor": "middle", "font-size": 10.5, fill: muted }, `${a}°`));
@@ -129,7 +140,7 @@ export function renderVrpMap(svg, cells, { vrps = [], angleOffs = [], targetOffs
   const legend = svgEl("g", { "data-pin": "screen" });
   svg.append(legend);
   legend.append(svgEl("text", { x: L + pw / 2, y: T + ph + 30, "text-anchor": "middle", "font-size": 11, fill: muted }, "Angle Off"));
-  legend.append(svgEl("text", { x: 12, y: T + ph / 2, "text-anchor": "middle", "font-size": 11, fill: muted, transform: `rotate(-90 12 ${T + ph / 2})` }, "VRP Range (NM)"));
+  legend.append(svgEl("text", { x: 12, y: T + ph / 2, "text-anchor": "middle", "font-size": 11, fill: muted, transform: `rotate(-90 12 ${T + ph / 2})` }, rowAxisLabel));
   // Legend: the ramp with its ends, the line, the ring, WARNING, empty.
   const ly = H - 22;
   const steps = 24, lw = 150;
@@ -147,7 +158,7 @@ export function renderVrpMap(svg, cells, { vrps = [], angleOffs = [], targetOffs
   legend.append(svgEl("text", { x: lx + 16, y: ly, "font-size": 10.5, fill: ink }, "현재"));
   lx += 52;
   legend.append(svgEl("rect", { x: lx, y: ly - 9, width: 12, height: 10, fill: rampColor(0.6, dark) }));
-  legend.append(svgEl("rect", { x: lx, y: ly - 9, width: 12, height: 10, fill: "url(#vrp-map-hatch)" }));
+  legend.append(svgEl("rect", { x: lx, y: ly - 9, width: 12, height: 10, fill: `url(#${hatchId})` }));
   legend.append(svgEl("text", { x: lx + 16, y: ly, "font-size": 10.5, fill: ink }, "WARNING"));
   lx += 74;
   legend.append(svgEl("rect", { x: lx, y: ly - 9, width: 12, height: 10, fill: "none", stroke: grid }));

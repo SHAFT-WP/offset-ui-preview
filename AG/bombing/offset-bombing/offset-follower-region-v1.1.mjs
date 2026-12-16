@@ -3,6 +3,7 @@
 // the follower's Angle Off is swept (its Angle Off LOCK, everything else of #n as set, #1 unchanged); each point is one
 // Flight solve, read as the #1 region points are (offset-design-region-v1.1 regionPoint): Roll-in Point, Attack Heading,
 // Offset Angle, Approach, level (VALID / WARNING / not drawn), plus the release time from the predecessor's impact.
+// followerMapPoint (2026-12-16): the same read at one #2 Action Range and one Angle Off, for the step-5 Action Range × Angle Off map.
 // Pure calculation: no DOM, no storage.
 import { calculateOffsetFlightUnfittedFull } from "./offset-flight-v1.1.mjs?v=1.1";
 import { releaseFromPredecessorImpactSec, withFollowerKnob } from "./offset-follower-time-v1.1.mjs?v=1.1";
@@ -19,6 +20,27 @@ export function followerRegionPoint(input, number, angleOffDeg, calculate = calc
   } catch (error) {
     return { angleOffDeg, status: "FAILED", level: "bad", messages: [error.message] };
   }
+  return readFollowerPoint(output, number, angleOffDeg);
+}
+
+// Owner 2026-12-16 ("디자인 탭에서 #2에 오프셋 앵글오프 테이블이 없네"): the map point of #number at one Action Range
+// and one Angle Off — the #1 step-3 VRP × Angle Off map's counterpart. #2's Action Range (Target → its Action Point) and
+// Angle Off are both LOCKed (withFollowerKnob "actionRange": Angle #1 / Time #1 off, the Offset Angle, Attack Heading and
+// Approach solved by the BE), the rest of the Flight as the page sends it. Read as the region point is, plus the Action
+// Range asked.
+export function followerMapPoint(input, number, actionRangeNm, angleOffDeg, calculate = calculateOffsetFlightUnfittedFull) {
+  let output;
+  try {
+    output = calculate(withFollowerKnob(input, number, "actionRange", actionRangeNm, angleOffDeg));
+  } catch (error) {
+    return { actionRangeNm, angleOffDeg, status: "FAILED", level: "bad", messages: [error.message] };
+  }
+  return { actionRangeNm, ...readFollowerPoint(output, number, angleOffDeg) };
+}
+
+// One solved Flight read as #number's point: Roll-in Point, Attack Heading, Offset Angle, Approach, level (VALID / WARNING /
+// not drawn) and the release time from the predecessor's impact.
+function readFollowerPoint(output, number, angleOffDeg) {
   const ar = output?.aircraftResults?.[number];
   const g = ar?.result?.geometry;
   const messages = [...(ar?.errors ?? []), ...(ar?.warnings ?? [])].slice(0, 2);
