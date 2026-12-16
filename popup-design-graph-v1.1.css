@@ -1,0 +1,80 @@
+/* POP-UP Design tab graph (popup-design-graph-v1.1.mjs, owner 2026-11-18). */
+.design-graph{display:grid;gap:10px}
+.design-graph-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px}
+.design-graph-field{display:grid;gap:4px;font-size:11px;font-weight:800;color:var(--muted);min-width:0}
+.design-graph-field select,.design-graph-field input{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--text);padding:0 8px;font:inherit;font-size:13px;font-weight:700;min-width:0;width:100%;box-sizing:border-box}
+.design-graph-field input:disabled{opacity:.45}
+.design-graph-actions{display:flex;flex-wrap:wrap;gap:8px}
+.design-graph-status{margin:0;font-size:12px;color:var(--muted)}
+.design-graph-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--text)}
+.design-graph-key{display:inline-flex;align-items:center;gap:6px}
+.design-graph-key i{display:inline-block;width:22px;height:3px;border-radius:2px}
+.design-graph-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#1f1f1e;border:2px solid #fff}
+.design-graph-shell{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.design-graph-svg{display:block;width:100%;height:auto;touch-action:none;cursor:grab;font-family:inherit;user-select:none}
+.design-graph-tip{position:absolute;max-width:260px;padding:6px 8px;border-radius:8px;background:#1f1f1e;color:#fff;font-size:12px;line-height:1.4;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.design-graph-tip-msg{color:#ffbd62;margin-top:2px}
+[data-center-panel="design"] .wide-show-aircraft,[data-center-panel="design"] .wide-empty{display:none}
+@media(max-width:620px){.design-graph-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Step by Step (0.1.1). */
+.design-steps{display:grid;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.design-steps-title{margin:0;font-size:14px;font-weight:800;color:var(--text)}
+.design-steps-list{margin:0;padding-left:22px;display:grid;gap:6px;font-size:13px;line-height:1.45;color:var(--text)}
+.design-steps-list b{font-weight:800}
+.design-steps-shell{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.design-steps-svg{display:block;width:100%;height:auto;font-family:inherit}
+/* Four planning steps (popup-design-steps-ui-v1.1, owner 2026-11-20). */
+.design-wizard{display:grid;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.design-wizard-busy{opacity:.7;pointer-events:none}
+.design-step{border:1px solid var(--line);border-radius:12px;padding:8px 12px 12px;background:var(--panel,#fff);display:grid;gap:8px}
+.design-step-head{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:800;font-size:14px;list-style:none}
+.design-step-head::-webkit-details-marker{display:none}
+.design-step-title{flex:1;min-width:0}
+.design-step-pill{font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#f0efeb;color:#5f5e5a}
+.design-step-pill[data-on="true"]{background:#1baf7a;color:#fff}
+.design-step-grid{margin:0}
+.design-step-fold>summary{cursor:pointer;font-size:12.5px;font-weight:800;color:var(--muted);padding:4px 0}
+.design-wizard output[data-level="ok"]{color:#1baf7a}
+.design-wizard output[data-level="warn"]{color:#e08a1e;background:rgba(235,154,52,.14)}
+.design-wizard output[data-level="bad"]{color:#e34948;background:rgba(227,73,72,.14)}
+.design-wizard .design-graph-status[data-level="warn"]{color:#e08a1e}
+.design-wizard .design-graph-status[data-level="bad"]{color:#e34948}
+/* Step 2 charts (popup-design-popup-chart-v1.1, S2). */
+.design-angle-charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.design-angle-chart{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-family:inherit}
+.design-chart-key{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12px;color:var(--muted)}
+.design-chart-key i{display:inline-block;width:18px;height:10px;border-radius:2px;vertical-align:middle}
+/* 2026-11-22 (owner): the swatches are the colours seen on the chart: Apex band under the range fill = #bbdee4, range fill on white = #dbf2ea. */
+.design-chart-key .key-apex{background:#bbdee4}
+.design-chart-key .key-range{border:2px solid #1baf7a;background:#dbf2ea;box-sizing:border-box}
+.design-chart-key .key-auto{height:0;border-top:2px dashed #8e5bd6}
+.design-chart-key .key-current{height:0;border-top:2px solid #e34948}
+.design-region-note{margin:0;font-size:12.5px;line-height:1.45}
+.design-region-note[data-level="warn"]{color:#e08a1e}
+.design-topview-svg{max-width:640px;margin:0 auto}
+/* 0.1.4 follow-up (owner 2026-11-20): the linked fields at the page's size — the input pane is drawn at zoom 0.75 on
+   PC (wide-workspace-v1.1.css), so the wizard's controls are too, in columns as wide as the pane's (two per pane). */
+@media(min-width:761px) {
+  .bombing-wide .design-wizard :is(.design-steps-title,.design-step-head,.flight-draft-note,.design-step-grid,.design-graph-actions,.design-graph-status,.design-chart-key,.design-region-note,.design-step-fold > summary,.design-zoom-bar) { zoom:0.75; }
+  .bombing-wide .design-wizard .design-step-grid { grid-template-columns:repeat(auto-fill,calc((var(--wide-input-width) / .75 - 28px - 10px) / 2)); }
+}
+.design-zoom{display:grid}
+.design-zoom-bar{display:flex;gap:4px;justify-content:flex-end;padding:4px 6px 0;background:#fff}
+.design-zoom-button{min-height:26px;padding:2px 9px;font-size:12px}
+.design-zoom > svg{display:block;width:100%;height:auto}
+.design-angle-charts > .design-zoom{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.design-angle-charts > .design-zoom > .design-angle-chart{border:0;border-radius:0}
+.design-chart-key .key-derivative{height:0;border-top:2px solid #4f8fd6}
+.design-chart-key [data-design-derivative]{min-height:26px;padding:2px 9px;font-size:12px;margin-left:4px}
+.design-topview-svg text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+/* Offset Design steps 1 / 3 (2026-11-25): sub-headings, the 확정 hint, the target buttons under the VRP map. */
+.design-step-sub{margin:6px 0 0;font-size:13px;font-weight:800;color:var(--text)}
+.design-confirm-hint{align-self:center;font-size:12px;color:var(--muted, #8a8f98)}
+.design-map-targets{display:flex;flex-wrap:wrap;gap:6px}
+.design-map-target{min-height:30px;padding:4px 10px;font-size:13px}
+/* Offset Design (owner 2026-12-15): each aircraft's steps hide / show from the aircraft bar. */
+.design-aircraft-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.design-aircraft-bar-label{font-size:12px;font-weight:800;color:var(--muted)}
+.design-aircraft-bar [hidden]{display:none}
+.design-aircraft-group{display:grid;gap:8px}
+.design-aircraft-group[hidden]{display:none}

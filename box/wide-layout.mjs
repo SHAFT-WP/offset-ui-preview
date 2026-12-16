@@ -3,9 +3,9 @@
 // Result / Z-Diagram / DED, every output tab showing the one shared set of shown aircraft (owner 2026-10-23 / 25: the
 // Offset FE layout).
 // Speed conversions under every kcas / Mach speed input (owner 2026-11-24), shared by all BE pages.
-import "../shared/speed-readout-v0.1.mjs?v=0.1.0";
-import { boxIndexUi } from "./controller-v0.1.mjs?v=a1de2da6cb2a";
-import { mountWideWorkspace } from "../shared/wide-workspace-v0.1.mjs?v=0.1.3";
+import "../shared/speed-readout-v1.1.mjs?v=1.1";
+import { boxIndexUi } from "./controller-v1.1.mjs?v=ca56dab613ec";
+import { mountWideWorkspace } from "../shared/wide-workspace-v1.1.mjs?v=1.1";
 
 const app = document.getElementById("box-calculator");
 
