@@ -17,9 +17,14 @@ import { offsetMilClimb } from './offset-mil-climb-v1.1.mjs?v=1.1';
 // Altitude is reached, level after; when it cannot be reached by Roll-in −3 s (or the model has no value) the Design's constant rate
 // is drawn instead and the warning says so. A descent keeps the Design's constant rate, with a warning beyond its −4,000 fpm limit.
 // 0.1.7 (owner 2026-12-06): `after` on buildOffsetHudAircraft (below).
-export const OFFSET_HUD_SCENE_V0_1 = Object.freeze({ version: '1.1' });
+// 0.1.8 (owner 2026-12-18): `semEndSec` on buildOffsetHudAircraft and `extendOffsetHudFlight` — every aircraft of the
+// Flight flies straight on past its SEM end until 2 s after the Flight's last aircraft ends its SEM (or the latest
+// path end when SEM & Rejoin extends past it), so earlier aircraft stay in view instead of disappearing.
+export const OFFSET_HUD_AFTER_LAST_SEM_SEC = 2;
+export const OFFSET_HUD_SCENE_V0_1 = Object.freeze({ version: '1.1', afterLastSemSec: OFFSET_HUD_AFTER_LAST_SEM_SEC });
 const TRANSITION_LEAD_SEC = 3; // = OFFSET_FOLLOWER_TIME_V0_1.pitchLeadSec
 const KT_TO_FPS = 1.687809857;
+const DEG = Math.PI / 180;
 const DESIGN_DESCENT_LIMIT_FPM = 4000; // = OFFSET_FINE_TUNE_V0_1.defaultLimits.descentFpm
 const fpmText = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString('en-US')} fpm`;
 const FT = 6076.11549;
@@ -62,12 +67,13 @@ export function buildOffsetHudAircraft(result, { number = 1, groundElevationMslF
   // No vertical transition exists in the ordinary Offset BE for independent unequal altitudes.
   const preRollUnavailable = differs && !transition;
   const convert = p => offsetHudWorldPoint(p, result.geometry.points.rollStart, result.geometry.offsetHeadingDeg, elevation - datum, rollSec);
+  const semEndSec = Number.isFinite(local.semEndT) ? local.semEndT + rollSec : local.endT + rollSec;
   const path = { ...local, samples: local.samples.map(convert), approach: preRollUnavailable ? [convert(local.samples[0])] : local.approach.map(convert), bomb: local.bomb.map(convert),
     target: convert(local.target), aim: convert(local.aim), trackPoint: convert(local.trackPoint), release: convert(local.release),
-    startT: preRollUnavailable ? rollSec : startSec, endT: local.endT + rollSec, releaseT: local.releaseT + rollSec, trackPointT: local.trackPointT + rollSec,
+    startT: preRollUnavailable ? rollSec : startSec, endT: local.endT + rollSec, semEndT: semEndSec, releaseT: local.releaseT + rollSec, trackPointT: local.trackPointT + rollSec,
     timeOriginLabel: 'IP',
     fragment: local.fragment ? { ...local.fragment, impact: convert(local.fragment.impact), impactT: local.fragment.impactT + rollSec } : null };
-  return { number, path, rollSec, startSec: path.startT, endSec: path.endT,
+  return { number, path, rollSec, startSec: path.startT, endSec: path.endT, semEndSec,
     transition,
     warning: [result.state === 'INVALID' ? `#${number} INVALID: ${(result.errors ?? []).join('; ') || 'Check flight results'}` : '',
       ...(transition ? [...transition.warnings, ...transition.notes] : [])].filter(Boolean).join(' · '),
@@ -77,6 +83,69 @@ export function buildOffsetHudAircraft(result, { number = 1, groundElevationMslF
       return flightStateAt(path, t);
     },
     unavailableReason: preRollUnavailable ? 'Offset / Roll-in altitude transition unavailable' : 'Outside flight window' };
+}
+// 0.1.8 (owner 2026-12-18): carry every aircraft straight on past its SEM end until `afterLastSemSec` (2 s) after the
+// Flight's last aircraft ends its SEM (never cutting an existing longer path such as SEM & Rejoin). Display only.
+export function extendOffsetHudFlight(aircraft, { afterLastSemSec = OFFSET_HUD_AFTER_LAST_SEM_SEC } = {}) {
+  if (!Array.isArray(aircraft) || !aircraft.length) return [];
+  let lastSemEndSec = -Infinity;
+  let targetEndSec = -Infinity;
+  for (const entry of aircraft) {
+    if (Number.isFinite(entry?.semEndSec) && entry.semEndSec > lastSemEndSec) lastSemEndSec = entry.semEndSec;
+    if (Number.isFinite(entry?.endSec) && entry.endSec > targetEndSec) targetEndSec = entry.endSec;
+  }
+  if (Number.isFinite(lastSemEndSec) && Number.isFinite(afterLastSemSec)) {
+    targetEndSec = Math.max(targetEndSec, lastSemEndSec + afterLastSemSec);
+  }
+  if (!Number.isFinite(targetEndSec)) return aircraft;
+  return aircraft.map(entry => extendOffsetHudAircraft(entry, targetEndSec));
+}
+function extendOffsetHudAircraft(entry, targetEndSec) {
+  const src = entry?.path?.samples;
+  if (!Array.isArray(src) || !src.length || !(targetEndSec > entry.endSec + 1e-9)) return entry;
+  const end = src[src.length - 1];
+  const before = src[src.length - 2] ?? end;
+  const dt = end.t - before.t;
+  const span = targetEndSec - end.t;
+  const fpaRad = (end.fpaDeg ?? 0) * DEG;
+  const levelFpa = Math.abs(end.fpaDeg ?? 0) <= 1e-6;
+  const banked = Math.abs(end.bankDeg ?? 0) > 1e-6;
+  let vx = 0, vy = 0, vz = 0;
+  if (!banked && dt > 0) {
+    vx = (end.x - before.x) / dt;
+    vy = (end.y - before.y) / dt;
+    vz = levelFpa ? 0 : (end.z - before.z) / dt;
+  } else {
+    const speed = dt > 0
+      ? Math.hypot(end.x - before.x, end.y - before.y, end.z - before.z) / dt
+      : (entry.path.initialTasKt ?? 350) * KT_TO_FPS;
+    const hRad = (end.headingDeg ?? 0) * DEG;
+    vx = speed * Math.sin(hRad) * Math.cos(fpaRad);
+    vy = speed * Math.cos(hRad) * Math.cos(fpaRad);
+    vz = levelFpa ? 0 : speed * Math.sin(fpaRad);
+  }
+  const straightLoad = Math.cos(fpaRad);
+  const samples = [...src];
+  if (banked) samples.push({ ...end, t: end.t + 1e-6, bankDeg: 0, loadFactor: straightLoad });
+  samples.push({
+    ...end,
+    t: targetEndSec,
+    x: end.x + vx * span,
+    y: end.y + vy * span,
+    z: end.z + vz * span,
+    bankDeg: 0,
+    loadFactor: straightLoad,
+  });
+  const path = { ...entry.path, samples, endT: targetEndSec };
+  return {
+    ...entry,
+    path,
+    endSec: targetEndSec,
+    at(t) {
+      if (!Number.isFinite(t) || t < path.startT || t > path.endT) return null;
+      return flightStateAt(path, t);
+    },
+  };
 }
 // The Offset → Roll-in altitude change of one aircraft (0.1.6): its model, duration, rate and what to say about it.
 function offsetAltitudeChange({ number, fromFt, toFt, tasKt, approachSec, changeSec }) {

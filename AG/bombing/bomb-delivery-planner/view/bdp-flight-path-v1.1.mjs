@@ -143,6 +143,9 @@ export function buildBdpFlightPath(result, { rollDirection = "RIGHT", approach =
   });
   // 0.1.3: the window ends 1 s after the SEM's end (its last sample before the level carry); 0.1.7: or at the end of
   // the host's path after the SEM.
+  let semLast = samples.length - 1;
+  while (semLast > 0 && samples[semLast].semPhase === "level") semLast -= 1;
+  const semEndT = samples[semLast].t;
   const afterGiven = afterSamples(after, samples, release.t);
   const endT = afterGiven.length ? appendAfter(samples, afterGiven) : cutAtWindowEnd(samples);
   const target = { x: side * result.diagnostics.targetTurnSideNm * FT_PER_NM, y: result.diagnostics.targetForwardNm * FT_PER_NM, z: 0 };
@@ -172,6 +175,7 @@ export function buildBdpFlightPath(result, { rollDirection = "RIGHT", approach =
     releaseT: release.t,
     startT,
     endT,
+    semEndT,
     plannedIaaDeg: result.local?.aimOffAngleDeg ?? null,
     diveDeg,
     rollDirection: side > 0 ? "RIGHT" : "LEFT",

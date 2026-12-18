@@ -7,9 +7,9 @@
 // SEM & Rejoin panel; it reaches the Offset controller only through offsetIndexUi.
 // Speed conversions under every kcas / Mach speed input (owner 2026-11-24), shared by all BE pages.
 import "./shared/speed-readout-v1.1.mjs?v=1.1";
-import { offsetIndexUi } from "./controller-v1.1.mjs?v=c7668ccd8f07";
-import { mountSemRejoin } from "./sem-rejoin-controller-v1.1.mjs?v=c7668ccd8f07";
-import { mountBmsMissionPanel } from "./bms-mission-panel-v1.1.mjs?v=c7668ccd8f07";
+import { offsetIndexUi } from "./controller-v1.1.mjs?v=712347f8dfb5";
+import { mountSemRejoin } from "./sem-rejoin-controller-v1.1.mjs?v=712347f8dfb5";
+import { mountBmsMissionPanel } from "./bms-mission-panel-v1.1.mjs?v=712347f8dfb5";
 import { mountWideWorkspace } from "./shared/wide-workspace-v1.1.mjs?v=1.1";
 import { mountPopupDesignGraph } from "./popup-design-graph-v1.1.mjs?v=1.1";
 import { mountOffsetDesignGraph } from "./offset-design-graph-v1.1.mjs?v=1.1";

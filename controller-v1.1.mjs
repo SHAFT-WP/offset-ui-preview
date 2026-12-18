@@ -68,7 +68,7 @@ import { POPUP_BDP_APPROACH_V0_1, popupApproachInBdpFrame } from "./AG/bombing/p
 // Cache token: panel 0.4.0 adds the Common Text / Size / Reset toolbar to each Full BDP panel.
 import { bdpDiagramsMarkup, bdpFlightSelection, bdpFlightViewWindow, cancelBdpDiagramRender, clearBdpDiagrams, renderBdpDiagrams } from "./AG/bombing/bomb-delivery-planner/view/bdp-diagrams-panel-v1.1.mjs?v=1.1";
 
-import { buildOffsetHudAircraft, offsetHudGridStep } from "./AG/bombing/offset-bombing/view/offset-hud-scene-v1.1.mjs?v=1.1";
+import { OFFSET_HUD_AFTER_LAST_SEM_SEC, buildOffsetHudAircraft, extendOffsetHudFlight, offsetHudGridStep } from "./AG/bombing/offset-bombing/view/offset-hud-scene-v1.1.mjs?v=1.1";
 import { semRejoinAfterInBdpFrame } from "./AG/bombing/offset-bombing/sem-rejoin/view/sem-rejoin-bdp-path-v1.1.mjs?v=1.1";
 
 const resultPanel = installResultPanel(document.querySelector('[data-result-panel]'));
@@ -689,10 +689,10 @@ function timeDialMaxSec(results) {
     try {
       const fragmentSec = result.profile?.public?.fragmentCheck?.applicable ? result.profile.public.fragment.timeSec : 0;
       max = Math.max(max, timelineOf(result).impactSec + fragmentSec);
-      // 2026-11-04: also 1 s past the SEM's flown end (a SEM / CSEM turn can outlast the fragment), so the 3D / HUD
-      // windows are not cut by this dial.
+      // 2026-11-04 / 2026-12-18: also 2 s past the SEM's flown end (a SEM / CSEM turn can outlast the fragment), so the
+      // 3D / HUD windows are not cut by this dial.
       const flown = (result.profile?.visualization?.semPathSamples ?? []).filter((sample) => sample.phase !== "level");
-      if (flown.length) max = Math.max(max, timelineOf(result).releaseSec + flown[flown.length - 1].timeSec + 1);
+      if (flown.length) max = Math.max(max, timelineOf(result).releaseSec + flown[flown.length - 1].timeSec + OFFSET_HUD_AFTER_LAST_SEM_SEC);
     } catch (_) { /* unsolved: no time path */ }
   });
   return Math.max(1, Math.ceil(max));
@@ -780,17 +780,18 @@ function flightDialWindow(dial) {
   const kept = result ? dialWindows.get(result)?.[kind] : undefined;
   // The panel's own flight path (its window) is drawn after the result arrives: a window kept from before it is stale.
   const pathEndSec = bdpFlightViewWindow(bdpDiagramsContainer(number)?.container)?.endSec ?? null;
+  const contextEndSec = (() => { try { return offsetHudContext(number).aircraft.find((a) => a.number === number)?.endSec ?? null; } catch (_) { return null; } })();
   // The window starts with the earliest Offset of the shown aircraft (2026-11-06): kept against every result and the
   // shown set too.
   const allResults = [1, 2, 3, 4].map((n) => flightResultOf(n) ?? null);
   // The HUD's Timeline choice (owner 2026-11-29) and the other aircraft's drawn windows it may span.
   const shown = `${shownKey()}|${kind === "hud" ? `${hudTimelineMembers(number).join("+")}:${[1, 2, 3, 4].map((n) => bdpFlightViewWindow(bdpDiagramsContainer(n)?.container)?.endSec ?? "").join(",")}` : ""}`;
-  if (kept && kept.popup === popup && kept.pathEndSec === pathEndSec && kept.shown === shown && kept.allResults.every((r, i) => r === allResults[i]) && (!flightKey || kept.flightKey?.every((r, i) => r === flightKey[i]))) return kept.window;
+  if (kept && kept.popup === popup && kept.pathEndSec === pathEndSec && kept.contextEndSec === contextEndSec && kept.shown === shown && kept.allResults.every((r, i) => r === allResults[i]) && (!flightKey || kept.flightKey?.every((r, i) => r === flightKey[i]))) return kept.window;
   const startSec = kind === "3d" ? flightWindowStartClockSec(number, kind) : hudTimelineStartClockSec(number);
   const restSec = kind === "3d" ? threeDStartClockSec(number) : hudTimelineRestClockSec(number);
   const endSec = kind === "3d" ? threeDEndClockSec(number) : hudTimelineEndClockSec(number);
   const window = Number.isFinite(endSec) && endSec > startSec ? { startSec, endSec, restSec } : null;
-  if (result && window) dialWindows.set(result, { ...dialWindows.get(result), [kind]: { popup, window, flightKey, pathEndSec, shown, allResults } });
+  if (result && window) dialWindows.set(result, { ...dialWindows.get(result), [kind]: { popup, window, flightKey, pathEndSec, contextEndSec, shown, allResults } });
   return window;
 }
 function mirrorTimeDial(dial) {
@@ -1608,9 +1609,10 @@ function semRejoinAfterOf(number) {
 // The separate whole-flight "Offset HUD View" under the Top View was removed (owner 2026-11-11: redundant with the
 // BDP #n HUD View).
 const hudWorldPaths = new WeakMap();
+let extendedHudFlight = { base: [], aircraft: [] };
 function offsetHudContext(you = 1, clockSec = topViewTimeSec, { profile = false } = {}) {
   const datum = flightResultOf(1)?.profile?.canonicalInputs.targetElevationMslFt;
-  const aircraft = [];
+  const base = [];
   for (const number of topViewAvailableAircraft()) {
     const result = flightResultOf(number);
     if (!result) continue;
@@ -1622,7 +1624,14 @@ function offsetHudContext(you = 1, clockSec = topViewTimeSec, { profile = false 
       catch (error) { cached = { datum, override, after, entry: null }; }
       hudWorldPaths.set(result, cached);
     }
-    if (cached.entry) aircraft.push(cached.entry);
+    if (cached.entry) base.push(cached.entry);
+  }
+  let aircraft;
+  if (base.length === extendedHudFlight.base.length && base.every((entry, index) => entry === extendedHudFlight.base[index])) {
+    aircraft = extendedHudFlight.aircraft;
+  } else {
+    aircraft = extendOffsetHudFlight(base);
+    extendedHudFlight = { base, aircraft };
   }
   const start = aircraft.find(a => a.number === you)?.startSec ?? 0;
   return { you, aircraft, clockSec: clockSec ?? Math.max(start, profile ? hudStartClockSec(you) : 0),
@@ -1728,12 +1737,15 @@ function hudTimelineMembers(number) {
   const members = picked.filter((n) => available.has(n) && Number.isFinite(rollInClockSecOf(n)));
   return members.length ? members : [number];
 }
-// A merged HUD Timeline may end after the shown aircraft's: the one clock's dial reaches it (whole seconds).
+// A merged HUD Timeline (or the extended Flight 3D window) may end after the shown aircraft's: the one clock's dial reaches it (whole seconds).
 let mergedEndMemo = { key: "", end: 0 };
 function mergedHudTimelineEndSec() {
-  const key = [1, 2, 3, 4].map((n) => { const r = flightResultOf(n); return `${r ? topViewResultId(r) : 0}:${(bdpFlightSelection(bdpDiagramsContainer(n)?.container) ?? ["*"]).join("+")}:${bdpFlightViewWindow(bdpDiagramsContainer(n)?.container)?.endSec ?? ""}`; }).join("|") + `|${shownKey()}`;
+  const fleetEnd = (() => {
+    try { return offsetHudContext(1).aircraft.reduce((m, a) => (Number.isFinite(a.endSec) && a.endSec > m ? a.endSec : m), 0); } catch (_) { return 0; }
+  })();
+  const key = [1, 2, 3, 4].map((n) => { const r = flightResultOf(n); return `${r ? topViewResultId(r) : 0}:${(bdpFlightSelection(bdpDiagramsContainer(n)?.container) ?? ["*"]).join("+")}:${bdpFlightViewWindow(bdpDiagramsContainer(n)?.container)?.endSec ?? ""}`; }).join("|") + `|${shownKey()}|${fleetEnd}`;
   if (mergedEndMemo.key === key) return mergedEndMemo.end;
-  let end = 0;
+  let end = Number.isFinite(fleetEnd) ? Math.ceil(fleetEnd) : 0;
   for (const number of [1, 2, 3, 4]) {
     if (!bdpDiagramsContainer(number) || !hudTimelineMerged(number)) continue;
     const e = hudTimelineEndClockSec(number);
@@ -1771,9 +1783,11 @@ function hudTimelineRestClockSec(number) {
   return Math.min(Math.max(own, hudTimelineStartClockSec(number)), hudTimelineEndClockSec(number));
 }
 
-// HUD Play stops 1 s after this aircraft's SEM ends (owner 2026-10-19): the BDP views' window end on the Offset clock.
+// HUD Play stops at this aircraft's extended flight window end (owner 2026-12-18: 2 s after the Flight's last aircraft ends its SEM).
 function hudEndClockSec(number) {
   try {
+    const entry = offsetHudContext(number).aircraft.find((a) => a.number === number);
+    if (Number.isFinite(entry?.endSec)) return entry.endSec;
     const rollLeg = timelineOf(flightResultOf(number)).legs.find((leg) => leg.phase === "roll-in");
     const window = bdpFlightViewWindow(bdpDiagramsContainer(number)?.container);
     return window ? rollLeg.startSec + window.endSec : Infinity;
